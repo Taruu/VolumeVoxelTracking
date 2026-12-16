@@ -1,1 +1,113 @@
 # VolumeVoxelTracking
+
+A CPU-first, local C++20 library for testing multi-view motion tracking. The Python lab renders camera inputs and scores estimates. The C++ replay executable has no dependency on simulated object descriptions. See [measurements and limitations](docs/feasibility.md).
+
+## Build on Linux
+
+Tested with Debian 12, GCC 12, CMake 3.25, OpenCV 4.6 in C++, FFmpeg 5 and Python 3.11. Install development packages with the system package manager, then create an isolated Python environment.
+
+```sh
+sudo apt install build-essential cmake libopencv-dev libavformat-dev libavcodec-dev libavutil-dev ffmpeg libgtest-dev nlohmann-json3-dev python3-venv
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+cmake --preset release -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
+cmake --build --preset release
+ctest --preset release
+```
+
+The current development checkout already has local dependencies and a configured build. Activate with `source .venv/bin/activate`. The library target is `vvt`. The release preset uses a single OpenCV worker in the replay application. On x86-64, a 9×9 patch uses SSE2 with a scalar edge. Configure with `-DVVT_SCALAR=ON` to disable these intrinsics. No GPU or network is needed for experiments.
+
+## First run
+
+```sh
+python -m sandbox.demo
+python -m sandbox run --suite smoke --resume
+python -m sandbox run --suite baseline --out runs/v1
+python -m sandbox run --suite camera-sweep --list
+python -m sandbox run --suite camera-sweep --config configs/quick.json --out runs/quick-camera
+python -m sandbox run --suite stress --cases count-10 --modes persistent hybrid --out runs/ten
+build/release/benchmark
+```
+
+The demo writes `runs/demo/demo.mp4` from two camera feeds and the engine's current observations. The orange path follows the largest measured tracker. It uses no evaluation labels. The standalone benchmark measures the engine on empty 720p frames. Use replay for moving objects and end-to-end timings.
+
+| Suite | Coverage |
+| --- | --- |
+| smoke | All seven methods, four small scenes, a comparison clip |
+| baseline | Empty, still, moving and pillar controls at 360p plus a moving 720p case |
+| regression | 25 motion, occlusion, shape and ambiguity cases at 360p |
+| camera-sweep | Resolution, FPS, baseline, pair angle, FOV, distance, pair count and exposure skew |
+| algorithm-sweep | Voxel size, sample count, tile size, search radius, ICP and refresh |
+| robustness | Speed, texture, timing, illumination, noise, distortion, vibration, compression and calibration error |
+| human | Four cameras, articulated turns, floor transitions, side roll, occlusion and timing skew |
+| stress | 1–20 targets, 1080p60, 60-second stationary and repeated motion sequences |
+| interactions | Three camera configurations across three seeds |
+| full | All suites across all modes, deduplicated by simulation, tracking settings and method |
+
+Use `--list` to inspect work before running, `--cases` to select exact case names, and `--modes` to restrict algorithms. Quote names containing brackets. The full suite is a long offline experiment. A job checkpoints after scoring. Resume an interrupted batch with the same commands and `--resume`. Changing the binary, sandbox sources or job list requires a fresh `--out` folder. Completed jobs retain settings, predictions and metrics even if their input videos are evicted. The default 8 GiB cache budget is enforced between jobs and excludes reports and the current render. Use one writer per cache, or pass separate `--cache` directories.
+
+## Articulated human-shaped model
+
+Run `python -m sandbox.human_demo` for a 16-second replay showing both stereo pairs and the measured voxel map. The exported video is `runs/human/four-cameras.mp4`. Run `python -m sandbox run --suite human --out runs/dual-stereo --resume` for the eight four-camera tests. See [motion tests and measurement definitions](docs/human.md) for the distinction between reconstructed surfaces and independent tracker identities.
+
+## Reproduce the feasibility run
+
+```sh
+source .venv/bin/activate
+bash scripts/validate.sh
+```
+
+This builds the release targets, runs the checks, measures empty-frame processing with one, two and four OpenCV workers, then executes seven selected batches. The summary step checks that all jobs finished on the same binary and verifies each prediction file hash before writing `runs/validation/summary.csv`. To measure a modified engine use a new directory, for example `bash scripts/validate.sh runs/next`. The script reuses cached video inputs.
+
+## Custom experiments
+
+[Default parameters](configs/default.json) use two parallel stereo pairs, a 20 cm baseline, 75° separation, 76° horizontal FOV, 720p30, seed 42 and 3 cm voxels. [Sweeps](configs/sweeps.json) vary one parameter at a time. [Quick settings](configs/quick.json) shorten the base clip. A named case overrides base settings. An explicit `cases` mapping replaces the chosen suite's cases.
+
+```json
+{
+  "simulation": {"width": 640, "height": 360, "seconds": 4, "depth": true},
+  "tracking": {"samples": 200, "radius": 16},
+  "modes": ["persistent", "hybrid"],
+  "cases": {
+    "rotation": {"scene": "rotate_y", "angle": 60},
+    "cross": {"scene": "crossing", "baseline": 0.25},
+    "delay": {"offset_ms": [0, 5, 0, 5]}
+  }
+}
+```
+
+Run with `python -m sandbox run --config my.json --out runs/custom --video`. To reproduce one job, pass its `reproduce.json` as the config. Each case can override any flat simulation or tracking key. Shape can be `box`, `sphere` or `cylinder`. Dimensions scale local axes, so use equal dimensions for a sphere. For specific camera placement set `rigs` to one entry per pair with `origin` (pair midpoint), `target`, optional `roll` in degrees and optional `baseline` in metres. Cameras within a pair share orientation. Use `tracking.selections` containing objects such as `{"center":[0,1.1,0],"radius":0.45}` to limit initialization to user-selected regions. Empty selections enable automatic initialization.
+
+## Results and comparison
+
+- `manifest.json` records configurations, CPU, build settings, version information, binary fingerprint and completion status. Each batch produces `results.csv`, `results.json` and `overview.png`.
+- Each job stores `predictions.jsonl`, metrics, matched trajectory samples, a trajectory plot when measurements exist, and optional annotated video. Green crosses are truth and orange crosses are estimates.
+- `--strict` returns exit code 2 for missed experimental goals. A normal run reports them without treating research results as harness failures. Empty or unsupported metrics stay blank. Use CTest for deterministic correctness checks.
+- After rebuilding, run the same suite with `--out runs/v2`. Compare with `python -m sandbox compare --before runs/v1 --after runs/v2 > runs/deltas.csv`. Values are after minus before. Comparison rejects incomplete or incompatible batches.
+
+## Core boundary
+
+Include [vvt/tracker.hpp](core/include/vvt/tracker.hpp). Construct a `TrackingEngine` with calibrated `CameraRig` and `TrackingConfig`, then call `process(FrameSet)` in strictly increasing nominal time order. Supply one or two rectified pairs in left/right order. Each image is a borrowed grayscale 8-bit matrix with a per-camera exposure time. An empty matrix means a dropped frame. The first `background` sets must sample the empty room. Call `reset()` before another sequence. Call `snapshot()` after processing for diagnostic voxel IDs, group IDs, positions, ages and confidence.
+
+World coordinates are right-handed with +Y up, camera axes right/down/forward, units metres and seconds. C++ orientations are rotation matrices relative to acquisition. The replay format uses XYZW quaternions. Read orientation only when `rotationValid` is set. Angular velocity is in radians per second. Predictions coast for a configurable interval, then become lost. A lost hypothesis remains eligible for reassociation for another second.
+
+| Method | Measurements |
+| --- | --- |
+| rays | Single foreground centroid rays, least-squares intersection |
+| full | StereoBM on full frames, foreground-filtered depth |
+| crop | StereoBM on disparity-padded foreground bounds |
+| cached | Dirty tile bounds, reusable per-tile observations and periodic refresh |
+| sparse | Texture-aware block matching, projected sampling pitch and cached observations |
+| persistent | Sparse measurements with motion priors, spatial hashing, voxel association and rigid alignment |
+| hybrid | Persistent tracking with silhouette estimates for compatible single-group observations |
+
+The first five methods are position controls. Their IDs are per-frame indices and they do not estimate orientation. Persistent and hybrid modes estimate velocity and relative rotation using spatial association, an alpha-beta filter, Kabsch alignment, optional ICP and local reference correction.
+
+The replay executable accepts `build/release/replay INPUT TRACKING.json MODE OUTPUT.jsonl [VOXELS.jsonl]`. Each dataset has a public `input` folder with FFV1 grayscale AVI files and `rig.json`. Its sibling `truth` folder contains true camera settings, per-frame and per-exposure object states, instance masks and optional optical depth maps. The Python evaluator is the only consumer of object labels. Rendering, scoring, snapshot export and report writing are outside measured update times.
+
+Hardware capture, live calibration, VR adapters and AI are outside the current scope.
+
+## Dual-stereo body benchmark
+
+See [body tracking and movement latency](docs/spheres.md) for the 18 and 30 fps runs, four-camera video with connected trackers, performance tables, and motion-to-output measurements.

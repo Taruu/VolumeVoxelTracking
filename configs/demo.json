@@ -1,0 +1,6 @@
+{
+  "simulation":{"width":640,"height":360,"seconds":6,"fps":30,"scene":"combined","speed":0.55},
+  "tracking":{"samples":500,"voxel":0.025},
+  "cases":{"demo":{}},
+  "modes":["persistent"]
+}

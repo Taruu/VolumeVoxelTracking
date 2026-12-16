@@ -1,0 +1,4 @@
+{
+  "simulation": {"width": 640, "height": 360, "fps": 15, "seconds": 1.6},
+  "modes": ["hybrid"]
+}

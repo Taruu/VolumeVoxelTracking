@@ -1,0 +1,18 @@
+{
+  "simulation": {
+    "width": 1280, "height": 720, "fps": 30, "seconds": 3, "seed": 42,
+    "pairs": 2, "baseline": 0.20, "angle": 75, "fov": 76, "distance": 2.8,
+    "heights": [1.25, 1.65], "rigs": [], "offset_ms": [0,0,0,0],
+    "room": [10,4,10], "light": 1.0, "furniture": true,
+    "scene": "linear", "shape": "box", "texture": "high", "count": 1,
+    "speed": 0.5, "size": [0.38,0.28,0.23], "depth": false,
+    "noise": 0, "exposure": [1,1,1,1], "blur_ms": 0, "distortion": 0,
+    "jpeg": 0, "rolling_ms": 0, "drop": 0, "jitter_ms": 0,
+    "calibration_error": 0, "vibration": 0
+  },
+  "tracking": {
+    "voxel": 0.03, "tile": 16, "samples": 100, "radius": 16,
+    "block": 9, "threshold": 16, "refresh": 8, "min_depth": 0.75,
+    "max_depth": 5.0, "coast": 0.3, "icp": false, "selections": []
+  }
+}

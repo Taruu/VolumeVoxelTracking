@@ -1,0 +1,22 @@
+{
+  "simulation": {
+    "width": 640, "height": 512, "fps": 15, "fov": 56, "distance": 3.1,
+    "pairs": 2, "baseline": 0.20, "angle": 82, "heights": [1.32, 1.94],
+    "rigs": [
+      {"origin":[0,1.32,3.10],"target":[0,0.93,0]},
+      {"origin":[3.07,1.94,0.43],"target":[0,0.90,0]}
+    ]
+  },
+  "tracking": {"samples": 450, "voxel": 0.025, "block": 7, "refresh": 4},
+  "modes": ["persistent"],
+  "cases": {
+    "standing": {"scene":"human_still","seconds":1.8},
+    "turn": {"scene":"human_turn","seconds":4.65},
+    "lie-down": {"scene":"human_floor","seconds":4.75},
+    "side-roll": {"scene":"human_roll","seconds":3.6},
+    "stand-up": {"scene":"human_rise","seconds":4.2},
+    "furniture": {"scene":"human_obstructed","seconds":10.8},
+    "noise-and-skew": {"scene":"human_turn","seconds":4.65,"noise":5,"offset_ms":[0,5,10,15]},
+    "full-motion": {"scene":"human_demo","seconds":16,"fps":24,"voxel":0.022,"samples":1350}
+  }
+}

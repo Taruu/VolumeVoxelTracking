@@ -1,0 +1,201 @@
+#include "decoder.hpp"
+#include "vvt/spheres.hpp"
+#include <chrono>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <nlohmann/json.hpp>
+#include <opencv2/calib3d.hpp>
+#include <opencv2/imgproc.hpp>
+using namespace vvt;
+using json = nlohmann::json;
+using Clock = std::chrono::steady_clock;
+namespace {
+// ru_maxrss may retain the Python launcher's pre-exec high water mark.
+// Linux VmHWM describes only the current address space.
+double peakMiB() {
+  std::ifstream status("/proc/self/status");
+  std::string line;
+  while (std::getline(status, line))
+    if (line.starts_with("VmHWM:"))
+      return std::stod(line.substr(6)) / 1024.;
+  throw std::runtime_error("Cannot measure replay VmHWM");
+}
+double elapsed(Clock::time_point t) {
+  return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
+}
+json read(const std::filesystem::path &path) {
+  std::ifstream file(path);
+  return json::parse(file);
+}
+Vec vec(const json &a) { return {a.at(0), a.at(1), a.at(2)}; }
+json array(Vec v) { return {v[0], v[1], v[2]}; }
+json serialize(const VirtualTracker &v) {
+  Vec r;
+  cv::Rodrigues(v.rotation, r);
+  double angle = cv::norm(r);
+  Vec xyz = angle > 0 ? r * (std::sin(angle / 2) / angle) : Vec{};
+  static const char *names[] = {"discovered", "tracking", "predicted", "lost"};
+  return {{"id", v.id},
+          {"position", array(v.position)},
+          {"velocity", array(v.velocity)},
+          {"rotation_valid", v.rotationValid},
+          {"rotation", {xyz[0], xyz[1], xyz[2], std::cos(angle / 2)}},
+          {"angular_velocity", array(v.angularVelocity)},
+          {"confidence", v.confidence},
+          {"state", names[int(v.state)]},
+          {"voxel_count", v.voxelIDs.size()}};
+}
+TrackingConfig config(const json &c, std::string name) {
+  std::vector<std::string> modes = {"rays",   "full",       "crop",  "cached",
+                                    "sparse", "persistent", "hybrid"};
+  auto it = std::find(modes.begin(), modes.end(), name);
+  if (it == modes.end())
+    throw std::invalid_argument("Unknown mode");
+  TrackingConfig cfg;
+  cfg.algorithm = Algorithm(it - modes.begin());
+  cfg.voxel = c.at("voxel");
+  cfg.tile = c.at("tile");
+  cfg.block = c.at("block");
+  cfg.refresh = c.at("refresh");
+  cfg.threshold = c.at("threshold");
+  cfg.minDepth = c.at("min_depth");
+  cfg.maxDepth = c.at("max_depth");
+  cfg.radius = c.at("radius");
+  cfg.samples = c.at("samples");
+  cfg.coast = c.at("coast");
+  cfg.icp = c.at("icp");
+  for (auto &s : c.at("selections"))
+    cfg.selections.push_back({vec(s.at("center")), s.at("radius")});
+  return cfg;
+}
+} // namespace
+int main(int argc, char **argv) try {
+  if (argc != 5 && argc != 6)
+    throw std::invalid_argument(
+        "Usage: replay INPUT TRACKING.json MODE OUTPUT.jsonl [VOXELS.jsonl]");
+  cv::setNumThreads(1);
+  std::filesystem::path input = argv[1];
+  auto meta = read(input / "rig.json");
+  CameraRig rig{meta.at("width"), meta.at("height"), meta.at("background"), {}};
+  auto &views = meta.at("cameras");
+  std::vector<Decoder> streams(views.size());
+  for (size_t j = 0; j < views.size(); j++) {
+    auto &v = views[j];
+    Mat R;
+    for (int y = 0; y < 3; ++y)
+      for (int x = 0; x < 3; ++x)
+        R(y, x) = v.at("rows").at(y).at(x);
+    rig.cameras.push_back(
+        {vec(v.at("origin")), R, v.at("f"), v.at("cx"), v.at("cy"), v.at("baseline")});
+    streams[j].open((input / (std::to_string(j) + ".avi")).string());
+  }
+  auto settings = read(argv[2]);
+  TrackingEngine engine(rig, config(settings, argv[3]));
+  std::unique_ptr<FloatingSpheres> spheres;
+  SphereSetup calibration;
+  if (settings.contains("spheres")) {
+    auto &g = settings.at("spheres");
+    for (auto &node : g.at("nodes"))
+      calibration.nodes.push_back({node.at(0), {node.at(1), node.at(2), node.at(3)}, node.at(4)});
+    calibration.links = g.at("links").get<std::vector<std::pair<int, int>>>();
+    calibration.braces = g.at("braces").get<std::vector<std::pair<int, int>>>();
+    spheres = std::make_unique<FloatingSpheres>(calibration);
+  }
+  std::ofstream out(argv[4]);
+  out.exceptions(std::ios::badbit | std::ios::failbit);
+  std::ofstream vox;
+  if (argc == 6) {
+    vox.exceptions(std::ios::badbit | std::ios::failbit);
+    vox.open(argv[5]);
+  }
+  FrameSet frames;
+  frames.frames.resize(views.size());
+  std::vector<cv::Mat> decoded(views.size());
+  int n = meta.at("frames");
+  double fps = meta.at("fps");
+  if (n <= rig.background || fps <= 0)
+    throw std::invalid_argument("Invalid sequence length");
+  for (int i = 0; i < n; ++i) {
+    frames.time = i / fps;
+    auto cpu = std::clock();
+    auto start = Clock::now();
+    for (size_t j = 0; j < streams.size(); j++) {
+      auto &timing = meta.at("timing").at(j).at(i);
+      auto &f = frames.frames[j];
+      f.exposure = timing.at("t");
+      if (!streams[j].read(decoded[j]) || decoded[j].size() != cv::Size(rig.width, rig.height))
+        throw std::runtime_error("Invalid or truncated input");
+      if (timing.at("present").get<bool>())
+        f.gray = decoded[j];
+      else
+        f.gray.release();
+    }
+    double decode = elapsed(start);
+    auto algorithmStart = Clock::now();
+    auto result = engine.process(frames);
+    auto sphereStart = Clock::now();
+    const auto *anchors = spheres ? &spheres->update(frames.time, engine.snapshot()) : nullptr;
+    double sphereMs = elapsed(sphereStart);
+    double algo = elapsed(algorithmStart), total = elapsed(start),
+           cpuMs = (std::clock() - cpu) * 1000. / CLOCKS_PER_SEC;
+    auto &d = result.diagnostics;
+
+    json trackers = json::array();
+    for (auto &v : result.trackers)
+      trackers.push_back(serialize(v));
+    json row = {{"frame", i},
+                {"t", frames.time},
+                {"trackers", trackers},
+                {"discovery", d.discovery},
+                {"decode_ms", decode},
+                {"algorithm_ms", algo},
+                {"total_ms", total},
+                {"cpu_ms", cpuMs},
+                {"rss_mb", peakMiB()},
+                {"filter_ms", d.filterMs},
+                {"stereo_ms", d.stereoMs},
+                {"voxel_ms", d.voxelMs},
+                {"association_ms", d.associationMs},
+                {"samples", d.samples},
+                {"pair_observations", d.pairObservations},
+                {"voxels", d.activeVoxels},
+                {"correspondences", d.correspondences},
+                {"tiles", d.tiles},
+                {"foreground_tiles", d.foregroundTiles},
+                {"cache_hits", d.cacheHits},
+                {"skipped", d.skipped},
+                {"match_pixels", d.matchPixels},
+                {"candidates", d.candidates}};
+    if (anchors) {
+      row["sphere_ms"] = sphereMs;
+      static const char *names[] = {"discovered", "tracking", "predicted", "lost"};
+      for (size_t k = 0; k < anchors->size(); k++) {
+        auto &a = anchors->at(k);
+        row["spheres"][calibration.nodes[k].name] = {{"position", array(a.position)},
+                                                     {"velocity", array(a.velocity)},
+                                                     {"state", names[int(a.state)]},
+                                                     {"support", a.support}};
+      }
+    }
+    if (argc == 6) {
+      json cloud = json::array();
+      for (auto &v : engine.snapshot())
+        cloud.push_back(
+            {v.id, v.group, v.position[0], v.position[1], v.position[2], v.confidence, v.age});
+      vox << cloud.dump() << '\n';
+    }
+    out << row.dump() << '\n';
+  }
+  for (auto &s : streams) {
+    cv::Mat m;
+    if (s.read(m))
+      throw std::runtime_error("Extra video frame");
+  }
+  out.close();
+  return 0;
+} catch (const std::exception &e) {
+  std::cerr << e.what() << '\n';
+  return 1;
+}
