@@ -110,6 +110,8 @@ Hardware capture, live calibration, VR adapters and AI are outside the current s
 
 ## Dual-stereo body benchmark
 
+For a [96-recording benchmark with room and furniture tests](docs/cmu96.md), run `bash scripts/cmu96.sh runs/cmu96-first` in the activated environment. It produces one chaptered video, engine-only timings and accuracy reports. The 122 trials include a rolling chair with a seated rider, independent moving objects, stationary clutter and six camera layouts.
+
 Start with the [720p30 work notes and verification checklist](docs/fbt-720p30.md) for the latest results and limitations. The [five-tracker mocap benchmark](docs/mocap.md) measures the hip, both knees and both feet using four simulated cameras and recorded CMU motion.
 
 For one 66-second, 1080p30 demo covering five motions in two camera layouts, activate the Python environment and run the following from the repository root.

@@ -1,0 +1,386 @@
+{
+  "01_14": [
+    "01_14__playground-climb-jump-down-dangle-legs-push-off-against__120fps.bvh",
+    "ab9cf4f703370faea8b74ae667a91fdaf99c07bec96e32549543c8afaf005e90"
+  ],
+  "02_07": [
+    "02_07__swordplay__120fps.bvh",
+    "600d1d1c7c57fde826d5a83c0761a81d406cde41d7a1b89ea06f4ef53fe549fb"
+  ],
+  "02_08": [
+    "02_08__swordplay__120fps.bvh",
+    "aa65e3752be8d2203070c15ab0fd93db8cde92b86cb5199b9ab01a24844d21e5"
+  ],
+  "02_09": [
+    "02_09__swordplay__120fps.bvh",
+    "753e2df2b2c914b1fda2d8ea12f9a68184333792998973c62975db7f1afaf5bd"
+  ],
+  "05_02": [
+    "05_02__dance-expressive-arms-pirouette__120fps.bvh",
+    "4cd3e211cf4437b9229ca1c5262a4a39567a0ba8272599070d2d0ce0a3ea82fe"
+  ],
+  "05_07": [
+    "05_07__dance-small-jetes-attitude-arabesque-shifted-axis-pirouette-turn__120fps.bvh",
+    "a0e3152a1b9383c64304ff6c6dba7f0e8c9486f8387c5792251c8d977901ba50"
+  ],
+  "05_12": [
+    "05_12__dance-arms-held-high-pointe-tendue-a-terre-upper-body-rotation__120fps.bvh",
+    "b01e1e9859f34be0384a25d855d6e44690f4d060eec31dbcb554372eeef62f24"
+  ],
+  "06_03": [
+    "06_03__basketball-forward-dribble__120fps.bvh",
+    "08022da5a23585b51da68ffb3a146c4af144f586bb9b934fb1a70020e99237b7"
+  ],
+  "06_10": [
+    "06_10__basketball-forward-dribble-90-degree-left-turns__120fps.bvh",
+    "718115cda81129bf510bdedb2492be9d7b8b201abe35f80edf283b5329d34ea9"
+  ],
+  "06_11": [
+    "06_11__basketball-forward-dribble-90-degree-right-turns__120fps.bvh",
+    "7692a00f739ae79834c5557b129b192ca9a083868a77d2564379a707fddb26af"
+  ],
+  "06_12": [
+    "06_12__basketball-forward-dribble-90-degree-right-turns-crossover-dribble__120fps.bvh",
+    "0cc6a650ed98fc6aa5107d3468decb9c5841bd77409f6fa48668ea38a0b6c979"
+  ],
+  "09_12": [
+    "09_12__navigate-walk-forward-backward-sideways__120fps.bvh",
+    "7707a1e5ba3bc974c3974940b96fd59f85f0fbdcb2afa1feaed7ba92efd8704c"
+  ],
+  "104_03": [
+    "104_03__frankenstein-male-walk-exact-footfalls__120fps.bvh",
+    "83b3d28d6890962d849498d379f4041ad19cd651c9f1143b16af6e2406ad782c"
+  ],
+  "104_10": [
+    "104_10__jogstop__120fps.bvh",
+    "931a1feb4d371b82d529872795c79071d5ef463914f723f8672d30fa2bd5451c"
+  ],
+  "104_36": [
+    "104_36__slowwalk8__120fps.bvh",
+    "3ea9bb6d6759d075a4239ab1f58e160cdf8af0616e9bb69c5087ff97e24045fd"
+  ],
+  "104_41": [
+    "104_41__zombiewalk__120fps.bvh",
+    "7258f24b68d432f57f58a998477f9880b10ef9f50899476b41bb7d2205456165"
+  ],
+  "10_01": [
+    "10_01__soccer-kick-ball__120fps.bvh",
+    "f289f923522977710740991852b32e0abbf5c649cd353d958e6e904eca881d71"
+  ],
+  "10_02": [
+    "10_02__soccer-kick-ball__120fps.bvh",
+    "19a5b3e64f33cfb8d413529cf132bbdf73488f12386ff0c46d23d667170c3043"
+  ],
+  "10_03": [
+    "10_03__soccer-kick-ball__120fps.bvh",
+    "b92bab9fa36b316914ab89479c94a7bd02b8820cb33207150f11923fe1bc6726"
+  ],
+  "10_05": [
+    "10_05__soccer-kick-ball__120fps.bvh",
+    "45a09c15291cb02ccb5612c8b66d8feec4946336024eef7a0f69897aa5dc33d7"
+  ],
+  "111_24": [
+    "111_24__run__120fps.bvh",
+    "8a3a814656a762acb16e29101f787a4f1b9502c89218d5d7ee929e14d853f2f5"
+  ],
+  "114_09": [
+    "114_09__walking-up-and-down-stairs__120fps.bvh",
+    "2c34fdc358c7de251e160c04fb49003f6705061d9e32125b534ee6ce0af21258"
+  ],
+  "114_12": [
+    "114_12__stretching__120fps.bvh",
+    "6553f6a6eed04b6ecd7d77b347338d09e65d2c65a53b7bdd3c0d18348c40135b"
+  ],
+  "135_07": [
+    "135_07__mawashigeri__120fps.bvh",
+    "8c14e99255e711b540b14fcba908c456be95028325b9bb666e8c63d2581255ea"
+  ],
+  "139_20": [
+    "139_20__walk-wounded-leg__120fps.bvh",
+    "cdc564552f1b7b7c84161fd490668fcf5f7fcc2994b630dbcd2f6f4245d2b22a"
+  ],
+  "139_29": [
+    "139_29__sneaking__120fps.bvh",
+    "59ab92ed53dfb39a8bf1041665e02256ea3e1a5ae7b1fd787d37efde6de80119"
+  ],
+  "139_31": [
+    "139_31__sneaking__120fps.bvh",
+    "d1b9736e684837a9f7bc18bc74099204e731c2c502ddda98b47a2c6bf40bdea4"
+  ],
+  "139_32": [
+    "139_32__sneaking__120fps.bvh",
+    "283098bf167c5969d62ce9822e8c1555a135694a7acee70a666e3eccbe78fa12"
+  ],
+  "13_01": [
+    "13_01__sit-on-high-stool-stand-up__120fps.bvh",
+    "3efd4edbcbafb9e831e096b8d9a3b3bd80b15123878dc0ec4aed87d41f3fbd6f"
+  ],
+  "13_10": [
+    "13_10__jump-up-to-grab-reach-for-tiptoe__120fps.bvh",
+    "7a28a540e1a363003a1788e27585def7354159b11361fc44deed801e9ae25ef4"
+  ],
+  "13_34": [
+    "13_34__climb-ladder__120fps.bvh",
+    "773e824b5dcf1c76a826b8b6a053bc21e268bca01616f1c606c7ef087c148f20"
+  ],
+  "13_36": [
+    "13_36__climb-3-steps__120fps.bvh",
+    "f06473f0fbd2368c2a7dfbe661ea57da895198164606f256375bd387a9e4333d"
+  ],
+  "141_13": [
+    "141_13__stretch-and-yawn__120fps.bvh",
+    "ffe26dfb33770646e9e40bb58d4b32f790d8a39ca22948fdc19c11d687336a85"
+  ],
+  "141_14": [
+    "141_14__punch-and-kick__120fps.bvh",
+    "90346d1fa03ccf8816113ad5f942dd46edf2184e33e2ee262c2f54b55fc550ca"
+  ],
+  "143_24": [
+    "143_24__kicking__120fps.bvh",
+    "d57b54edd5ac5f2118182d54bb493d9338df497fbc1890f00b12071d5e9610bb"
+  ],
+  "143_30": [
+    "143_30__stretch-and-yawn__120fps.bvh",
+    "db66a34207df1cfe37aa11ba298f9aa062cca5f567611541bfe4e28b9ece8d3e"
+  ],
+  "14_07": [
+    "14_07__jump-up-to-grab-reach-for-tiptoe__120fps.bvh",
+    "cd2d0610846131edb352a9b1cf21e72d6e7ec23ce2901da6d8d79483e96cd858"
+  ],
+  "14_27": [
+    "14_27__sit-on-high-stool-stand-up__120fps.bvh",
+    "303a093503ec5abb0fe01f13349a86d7b260fdf4e7d95e7a3ebb3440a07af5c4"
+  ],
+  "14_28": [
+    "14_28__sit-on-high-stool-stand-up__120fps.bvh",
+    "e7cb86ce4298dc664afa73c3affec5ced20eb9e87e4dfbc7e20997aa67b6a9c1"
+  ],
+  "14_31": [
+    "14_31__sit-on-stepstool-stand-up__120fps.bvh",
+    "0a7563d0e30347c64ad966763f055d0be00a6661c84e9b569348664636669171"
+  ],
+  "18_13": [
+    "18_13__run-scramble-for-last-seat-2-subjects-subject-a__120fps.bvh",
+    "74197028f646ba6a279f460d26518bbecd830868e9ec2ac5b6fc37043aa77cbe"
+  ],
+  "18_14": [
+    "18_14__run-scramble-for-last-seat-2-subjects-subject-a__120fps.bvh",
+    "e3b2ae8754d3e94174b185c94c60c1984cfdf99a76264131127fa18a4a590d94"
+  ],
+  "19_12": [
+    "19_12__friends-meet-hang-out-a-sits-b-joins-a-2-subjects-subject-b__120fps.bvh",
+    "ea1c89c08df35042fe07ffdf2f5891ca9d6563a7105cd622701c0c475bff0b86"
+  ],
+  "19_13": [
+    "19_13__run-scramble-for-last-seat-2-subjects-subject-b__120fps.bvh",
+    "7e750887b66841b25164b8f25d80b21d1a86ade7732ba072da680cbd5abbd012"
+  ],
+  "21_13": [
+    "21_13__blind-man-s-bluff-blindfold-tag-2-subjects-subject-b__120fps.bvh",
+    "b930d07ebfa6a7c885750a3a54aebcf85cba9c7b848ec02b73f495ed72b63aa7"
+  ],
+  "22_01": [
+    "22_01__b-sits-a-pulls-up-b-2-subjects-subject-a__120fps.bvh",
+    "1da1969129578f046be1c3e3036d03cabca06d9cf29c03bcc983614dfaa5f82e"
+  ],
+  "22_02": [
+    "22_02__a-sits-b-pulls-up-a-2-subjects-subject-a__120fps.bvh",
+    "9e4cf943784c05084a35947d42bc578c947f306c925f52c70bc2710e9e2fc07a"
+  ],
+  "23_03": [
+    "23_03__a-sits-holds-face-in-hands-b-kneels-comforts-a-2-subjects-subject-b__120fps.bvh",
+    "4ca035be577614fb567562ad01cbfe42239c1af682e5cdbdf517831fc6d7a676"
+  ],
+  "36_28": [
+    "36_28__walk-on-uneven-terrain__120fps.bvh",
+    "1b0935102a8a667175f2bab89f9d1f9b577f78bc1fd24646adb53831442216df"
+  ],
+  "38_03": [
+    "38_03__run-around-in-a-circle__120fps.bvh",
+    "95b473a416ffcb82dca18bf2c8220aa8bd60a1faab36756999872f5d8b75e7c5"
+  ],
+  "42_01": [
+    "42_01__stretch-rotate-head-shoulders-arms-legs__60fps.bvh",
+    "681b7734c6d51bdba7806e777682a18d8bd4872fca7c4f6936e91e3210dade28"
+  ],
+  "43_02": [
+    "43_02__playground-grip-bar-swing-body__120fps.bvh",
+    "9f963b45a7bfe89c725c71aabc185b399e48ca40e42f079958a90e5e7d8a555e"
+  ],
+  "43_03": [
+    "43_03__playground-grip-bar-swing-body__120fps.bvh",
+    "210ec7d1a09d67faefd8633cdef111bfcee29fbee38935f9df45308579abf01d"
+  ],
+  "49_02": [
+    "49_02__jump-up-and-down-hop-on-one-foot__120fps.bvh",
+    "89e81e9c39ec34f3a7a383c54aac5b4d418c71d6f3d8e900ac0e5e96bde2f5ae"
+  ],
+  "49_04": [
+    "49_04__run-leap__120fps.bvh",
+    "f382f1e3c2abf3620e1f6c5ad5ba7aa53edd9ed29b2267d322ca0fe83814542c"
+  ],
+  "49_16": [
+    "49_16__dance-fold-in-from-side-arabesque-curl-inwards__120fps.bvh",
+    "d30d884022a5aa28c6d72d58297ffb8a6840a391d6838bbeb872c4d1865544cb"
+  ],
+  "49_20": [
+    "49_20__balance-on-one-leg-outstretched-arms__120fps.bvh",
+    "477b2cacdf03dcfebb5d342da806878b9f542a4f83afbb3fca9a2035c10cb0ef"
+  ],
+  "54_14": [
+    "54_14__monkey-human-subject__120fps.bvh",
+    "2e18858651dea0baef5bf66e1adf2b754dd4cafbfae026595e25cbff70661c25"
+  ],
+  "55_01": [
+    "55_01__dance-whirl__120fps.bvh",
+    "80e6bf4c1174ee76832c1677b1f3abe559eeaf3d057caca1c816d414e7082ae0"
+  ],
+  "55_02": [
+    "55_02__lambada-dance__120fps.bvh",
+    "590ddda44801fed0d920562cbcb3f7a965cdde3f4195836903c35b3c90f30f9c"
+  ],
+  "60_10": [
+    "60_10__salsa-dance__60fps.bvh",
+    "a387ca62d12ec2365cd67a7d2186d8fcf988159fb6983c84532707d100853fab"
+  ],
+  "61_10": [
+    "61_10__salsa-dance__60fps.bvh",
+    "f095c11f745f7cc27daff2f637420a91f2ae08e27d04e7e2e013df60fed6ec73"
+  ],
+  "62_19": [
+    "62_19__opening-a-box__60fps.bvh",
+    "ef532af131908da8c3aab90180a0772f3f0d00830a601bfcf3b848f6b9f132b1"
+  ],
+  "63_01": [
+    "63_01__swing__120fps.bvh",
+    "1f6ec6cb7c5647cbb16ec680be56ba5c8f8806e3cfa025ca89067295d3563672"
+  ],
+  "64_01": [
+    "64_01__swing__120fps.bvh",
+    "1f6ec6cb7c5647cbb16ec680be56ba5c8f8806e3cfa025ca89067295d3563672"
+  ],
+  "64_06": [
+    "64_06__swing__120fps.bvh",
+    "28aeffc21b937500c4b13caac4b5c801f51c4f332f90534fbf961c09a99e561f"
+  ],
+  "64_07": [
+    "64_07__swing__120fps.bvh",
+    "89f7320a2e9a7172df4d800e69ea6fb8c57d0175053273a0df8ffa4eec654af7"
+  ],
+  "64_09": [
+    "64_09__swing__120fps.bvh",
+    "b0afd369281348e882a07431b3a669dcd5d05355103bf827439672966d5f2746"
+  ],
+  "74_06": [
+    "74_06__kick__60fps.bvh",
+    "9502233e0eebc13660cbf421db9749232b6cfcb320b9265d71dafd27ad9bc9c0"
+  ],
+  "75_07": [
+    "75_07__angle-jumps__60fps.bvh",
+    "d7ac1411f7bea435246e7bcebec6c6303f55c248dda7208044e7d6da18baf244"
+  ],
+  "75_08": [
+    "75_08__360-jumps__60fps.bvh",
+    "fa64c680f3ffea743e15075db8a34d8fd3371aae1355d4bf985c6c6d59f4e06b"
+  ],
+  "76_08": [
+    "76_08__careful-stepping-over-things__120fps.bvh",
+    "5f44b7142157dbe47ecdd1468fb230718388f2ef37d9eef9908c18e6d3661e4c"
+  ],
+  "77_10": [
+    "77_10__careful-run__60fps.bvh",
+    "4e921c1451e55e14d355949baf2152da225a87273a484c37729e7081cd864635"
+  ],
+  "77_12": [
+    "77_12__careful-run-in-circle__60fps.bvh",
+    "6ea528b8042a0dc7981e74b927cd0e7045788cfb861bf42f9e1ec2692dde8e8b"
+  ],
+  "77_14": [
+    "77_14__careful-creeping__60fps.bvh",
+    "574cae3160fb8dd230cafde5d691ba02a551b3bdbecc085d427185069e0719ce"
+  ],
+  "77_15": [
+    "77_15__careful-creeping__60fps.bvh",
+    "f7b5c57e59588e7b9865b25fef649100936217997abd57352c70c210c4c58408"
+  ],
+  "79_02": [
+    "79_02__swimming__60fps.bvh",
+    "0fea2f65bea565949ef738a24e58f4f851b235cd88eb040e47b51a1ba43fcbcc"
+  ],
+  "79_17": [
+    "79_17__playing-violin__60fps.bvh",
+    "eb6b41fe8fed34d0613a819b1ae3440ed4b6285001ce90190f60cf873b07b323"
+  ],
+  "79_44": [
+    "79_44__washing-a-window__60fps.bvh",
+    "ce8c4760f4e60924f7ff14e9426a78ba649c48cdea2a16dc2b27acabfdd3d49c"
+  ],
+  "79_55": [
+    "79_55__sweeping__60fps.bvh",
+    "951166c24b17af1ffc5dd0c84afe6ad3820e8612fe6f303b4f6b02db976d7e70"
+  ],
+  "81_06": [
+    "81_06__push-heavy-box__120fps.bvh",
+    "d872c934426ddd4cd4b45bf3a30251a67868bdffe42dba8394cfac00f5718c7c"
+  ],
+  "81_14": [
+    "81_14__climb-backwards-off-ledge__120fps.bvh",
+    "770f3eaf1fa89a5617e9de852e29fd6dcd2c06a523f6e5b5a4621944c4d21d1e"
+  ],
+  "81_15": [
+    "81_15__climb-backwards-off-ledge__120fps.bvh",
+    "890864e62aad164fde56ef157001df4f3b49d0fe1aa0d6c2948403e537ac7c0e"
+  ],
+  "82_03": [
+    "82_03__jump-off-ledge__120fps.bvh",
+    "323c0a237519cd598239553b9e1fef755ecf5de5390a4392be06c2db9502dae3"
+  ],
+  "82_04": [
+    "82_04__jump-off-ledge__120fps.bvh",
+    "875c26c216bc38ed37bc88337eb3a906bd7a9f0ea809043ffc72bad018f082e1"
+  ],
+  "82_08": [
+    "82_08__stand-still-casual-walk-forward__120fps.bvh",
+    "9e3cb933f7e318024a3150807bd392593f3ece5d4f1a8057ace456b0e33b1784"
+  ],
+  "85_06": [
+    "85_06__kickflip__120fps.bvh",
+    "d2fb7967787f80c7f3fe6c6ea259a628e9cf4f8dde7575b3f72a4ef09774e8b3"
+  ],
+  "85_07": [
+    "85_07__kickflipstumble__120fps.bvh",
+    "c3bfea684744e86cf902e29b77c76ea5e86e6fcd2bbe3f6741cc33002e3a45ad"
+  ],
+  "87_05": [
+    "87_05__cartwheels__60fps.bvh",
+    "9880f4719aec90a2b7b9f16f8a177688e36398b03981a9799425c4f12b101117"
+  ],
+  "88_05": [
+    "88_05__cartwheel-into-backflip__60fps.bvh",
+    "c4fe542dc21a607193d6d10cbdb542e0d2d3627a6e73d34f0b131cd6399ccd71"
+  ],
+  "88_07": [
+    "88_07__cartwheel__60fps.bvh",
+    "d07fa06de1c5c8fa71ad6ddba0aec0d0e09e8658bbc45d6b14ca99443b024347"
+  ],
+  "88_09": [
+    "88_09__stretch-and-cartwheel__60fps.bvh",
+    "c7e98a33760a577477245e44b270c4c8f8797991145967a1886ad26d8c0cc787"
+  ],
+  "88_10": [
+    "88_10__stretch-and-spin__60fps.bvh",
+    "8e6297e59a1d8f6165a91c876d4b35d6b0c8a839fa1adf6cf0ebf6df96638bb4"
+  ],
+  "90_02": [
+    "90_02__cartwheel__120fps.bvh",
+    "aaea1a7b5f776dc84543dc3ade3187b5901f1b4b5003ec2c8d50e13658d5053b"
+  ],
+  "90_03": [
+    "90_03__cartwheel__120fps.bvh",
+    "7a9d92338d663d1f1611d79a30648485a5605f1c7027351ded86510f44f76757"
+  ],
+  "90_04": [
+    "90_04__cartwheel__120fps.bvh",
+    "32e5b3b2d8036faaed55192fbe469e6d2c8a642c453c05d367118e81ff948dfd"
+  ]
+}

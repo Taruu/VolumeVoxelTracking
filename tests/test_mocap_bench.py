@@ -23,6 +23,8 @@ class MocapBenchTests(unittest.TestCase):
                 (1280, 720, 30, 2),
             )
             self.assertTrue(sim["rgb"])
+            low = simulation("near-45", motion, "480p")
+            self.assertEqual(low, sim | dict(width=640, height=480))
             self.assertEqual(sim["scene"], "human_lab_" + motion)
             self.assertEqual(
                 tuple(n[0] for n in calibration(motion, True)["nodes"]), LOWER

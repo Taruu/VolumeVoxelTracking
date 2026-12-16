@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
+from . import room_motion
 from .challenges import bedroom
 from .common import save
 from .human import SIZES
@@ -38,7 +39,10 @@ def room(c, v):
     tiled = (np.floor(X * 2) + np.floor(Z * 2)) % 2
     im = np.where(Y < 0.001, 74 + 16 * tiled, 60 + 10 * np.cos(X + Z) + 15 * (Y < 0.1))
     buffers = (im.astype(np.uint8), z, np.zeros(x.shape, np.uint8))
-    if c["furniture"] and c["scene"].startswith("human_lab_"):
+    if "props" in c:
+        if c["props"] != "clear":
+            room_motion.furniture(c, buffers, v, draw)
+    elif c["furniture"] and c["scene"].startswith("human_lab_"):
         bedroom(buffers, v, c["scene"], draw)
     elif c["furniture"] and c["scene"].startswith("human_"):
         studio(buffers, v, c["scene"] == "human_obstructed")
@@ -206,9 +210,11 @@ def render_frame(c, v, t, bg, texture, rng, index):
                 )
         if c["scene"] == "human_lab_blanket":
             quilt(buf, v, time, draw, texture)
+        if "props" in c:
+            room_motion.props(c, buf, v, time, draw, texture)
         if c.get("rgb"):
             buf = (dye(buf[0], buf[2], c["scene"].startswith("human_")), buf[1], buf[2])
-        if c["scene"] == "human_lab_blanket":
+        if c["scene"] == "human_lab_blanket" or "props" in c:
             buf[2][buf[2] == 18] = 0
         return buf
 
@@ -285,7 +291,7 @@ def generate(folder, c):
     save(private / "cameras.json", views)
     scale = {"high": 58, "medium": 30, "low": 9, "uniform": 0}[c["texture"]]
     tex = np.random.default_rng(c["seed"]).uniform(
-        -scale, scale, (c["count"] + int(c["scene"] == "human_lab_blanket"), 3, 24, 24)
+        -scale, scale, (c["count"] + int(c["scene"] == "human_lab_blanket" or "props" in c), 3, 24, 24)
     )
     if c["scene"].startswith("human_"):
         # Keep a few pixels per texture feature on narrow limbs.

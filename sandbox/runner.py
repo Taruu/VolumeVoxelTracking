@@ -39,6 +39,7 @@ def cache_key(sim):
                     "challenges.py",
                     "mocap.py",
                     "materials.py",
+                    *(("room_motion.py",) if "props" in sim else ()),
                 )
             ],
         ]

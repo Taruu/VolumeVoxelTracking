@@ -5,7 +5,7 @@ import math
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from . import mocap
+from . import mocap, room_motion
 from .challenges import exercise
 from .human import NAMES, skeleton
 
@@ -55,7 +55,10 @@ def pose(c, i, t):
     if s == "empty" or t < 0.4:
         return None
     if s.startswith("human_lab_"):
-        return exercise(s, t, c["seconds"])[i]
+        p, r = exercise(s, t, c["seconds"])[i]
+        if "props" in c:
+            p = p + room_motion.displacement(c, t)
+        return p, r
     if s.startswith("human_"):
         return skeleton(s, t, c["seconds"])[i]
     u = t - 0.4
@@ -136,5 +139,9 @@ def truth(c, t):
         )
     clip = c["scene"].removeprefix("human_lab_")
     if result and clip in mocap.CLIPS:
-        result[0]["joints"] = mocap.pose(clip, t)[1]
+        joints = mocap.pose(clip, t)[1]
+        if "props" in c:
+            delta = room_motion.displacement(c, t)
+            joints = {k: (v + delta).tolist() for k, v in joints.items()}
+        result[0]["joints"] = joints
     return result

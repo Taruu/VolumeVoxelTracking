@@ -156,7 +156,10 @@ def intro(manifest, hero):
     title(img, "Hip, left and right knees, left and right feet", 48, 470, 32)
     count = len(manifest["inputs"])
     facts = [
-        ("INPUT", "Two simulated stereo pairs at 720p"),
+        (
+            "INPUT",
+            f"Two simulated stereo pairs at {manifest.get('resolution', '720p')}",
+        ),
         ("MOTION", f"CMU motion   /   {count} trials"),
         ("TIMING", "Engine only, before video rendering"),
     ]
@@ -168,14 +171,14 @@ def intro(manifest, hero):
     return img
 
 
-def dashboard(case, number, count, source):
+def dashboard(case, number, count, source, resolution, heading, layout):
     img = page(
         f"TRIAL  {number:02} / {count:02}      •      CMU  {source}      •      1× REPLAY",
-        MOVES[case["motion"]],
-        VIEWS[case["layout"]],
+        heading,
+        layout,
     )
     title(img, "PAIR A + B    /    LEFT VIEWS", 48, 175, 21, GRAY, True)
-    title(img, "4 × 720p30", 608, 175, 21, WHITE, True, True)
+    title(img, f"4 × {resolution}{FPS}", 608, 175, 21, WHITE, True, True)
     title(img, "VOXELS  +  TRACKERS", 632, 175, 21, GRAY, True)
     title(img, "ENGINE TIME", 1360, 175, 21, GRAY, True)
     title(img, "PER CAMERA SET", 1872, 175, 21, GRAY, True, True)
@@ -383,8 +386,16 @@ def trial(root, binary, manifest, case, number, count):
     # Pick a representative supported pose for the opening still.
     hero = max(frames, key=lambda f: (f["within10"], np.ptp(f["reference"], axis=0)[0]))
     history = deque(maxlen=FPS)
+    sim = source["simulation"]
+    layout = VIEWS.get(case["layout"], f"{sim['room'][0]} m room   /   {sim['angle']}°")
     base = dashboard(
-        case, number, count, source["source_file"].split("__")[0],
+        case,
+        number,
+        count,
+        source["source_file"].split("__")[0],
+        manifest.get("resolution", "720p"),
+        source.get("title") or MOVES[case["motion"]],
+        layout,
     )
     with TemporaryDirectory(dir=root) as tmp:
         pred, vox = Path(tmp) / "check.jsonl", Path(tmp) / "voxels.jsonl"
@@ -423,8 +434,10 @@ def trial(root, binary, manifest, case, number, count):
                     img = base.copy()
                     for i, cam in enumerate(views):
                         y = 222 + 335 * i
-                        img[y : y + 315, 48:608] = cv.resize(
-                            cam, (560, 315), interpolation=cv.INTER_AREA
+                        width = round(315 * cam.shape[1] / cam.shape[0])
+                        x = 48 + (560 - width) // 2
+                        img[y : y + 315, x : x + width] = cv.resize(
+                            cam, (width, 315), interpolation=cv.INTER_AREA
                         )
                         cv.rectangle(img, (60, y + 12), (96, y + 47), INK, -1)
                         title(img, "AB"[i], 69, y + 16, 20, WHITE, True)
@@ -474,6 +487,10 @@ def render(root, binary):
     if manifest["binary"] != fingerprint(binary):
         raise ValueError("Reproduce the benchmark with the current replay binary first")
     cases = [r for r in manifest["cases"] if r["workers"] == manifest["workers"][0]]
+    if "title" in next(iter(manifest["inputs"].values())):
+        from .cmu_video import movie
+
+        return movie(root, binary, manifest, cases)
     temp = root / "demo.partial.mp4"
     with subprocess.Popen(video_command(temp, FPS), stdin=subprocess.PIPE) as encoder:
 

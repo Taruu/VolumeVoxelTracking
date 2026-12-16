@@ -1,4 +1,4 @@
-"""Five lower-body trackers on CMU recordings, two stereo pairs at 720p30."""
+"""Five lower-body trackers on CMU recordings, two stereo pairs at 30 Hz."""
 
 import argparse
 import os
@@ -19,6 +19,7 @@ from .sphere_cases import simulation as paired
 from .sphere_compute import device
 
 FPS = 30
+RESOLUTIONS = {"480p": (640, 480), "720p": (1280, 720)}
 EXTRA = {
     "kick": (
         "10_03__soccer-kick-ball__120fps.bvh",
@@ -36,24 +37,38 @@ DURATIONS = {k: SETTINGS["motions"][k] for k in ("dance", "stool", "jumps")} | {
 }
 
 
-def simulation(layout, motion):
+def simulation(layout, motion, resolution="720p"):
     c = paired(layout, motion, FPS, seconds=DURATIONS[motion])
     if motion in EXTRA:
         # Keep the optional source and window in the cache identity.
         c.update(bvh_sha256=EXTRA[motion][1], start_s=OFFSETS[motion])
-    return c | dict(width=1280, height=720)
+    width, height = RESOLUTIONS[resolution]
+    return c | dict(width=width, height=height)
 
 
-def prepare(layout, motion):
-    sim = simulation(layout, motion)
+def prepare(layout, motion, resolution):
+    sim = simulation(layout, motion, resolution)
     check = audit(motion, sim["seconds"], FPS)
     if not check["passed"] or check["source"] != "CMU":
         raise ValueError(f"Invalid source trajectory {check}")
     data = dataset(CACHE, sim)
+    filename, digest = mocap.CLIPS[motion]
+    return data, dict(
+        dataset=data.name,
+        source_file=filename,
+        sha256=digest,
+        start_s=mocap.START[motion],
+        source_fps=mocap.recording(motion)[0],
+        simulation=sim,
+        kinematics=check,
+    )
+
+
+def validate_rig(data, sim):
     rig = read(data / "input/rig.json")
     if (rig["width"], rig["height"], rig["fps"], len(rig["cameras"])) != (
-        1280,
-        720,
+        sim["width"],
+        sim["height"],
         FPS,
         4,
     ) or rig["frames"] != round(FPS * sim["seconds"]):
@@ -68,16 +83,6 @@ def prepare(layout, motion):
         for view in rig["timing"]
     ):
         raise ValueError("Unsynchronized views")
-    filename, digest = mocap.CLIPS[motion]
-    return data, dict(
-        dataset=data.name,
-        source_file=filename,
-        sha256=digest,
-        start_s=mocap.START[motion],
-        source_fps=mocap.recording(motion)[0],
-        simulation=sim,
-        kinematics=check,
-    )
 
 
 def samples(rows, frames, motion, layout):
@@ -243,6 +248,16 @@ def run(args):
     mocap.CLIPS.update(EXTRA)
     mocap.START.update(OFFSETS)
     mocap.fetch()
+
+    def selected():
+        for layout in args.layouts:
+            for motion in args.motions:
+                yield layout, motion, *prepare(layout, motion, args.resolution)
+
+    benchmark(args, selected())
+
+
+def benchmark(args, inputs):
     root = args.out
     if args.before and args.before.resolve() == root.resolve():
         raise ValueError("Choose a separate output directory for the new benchmark")
@@ -256,6 +271,7 @@ def run(args):
         roles=LOWER,
         workers=args.workers,
         parallel_decode=args.parallel_decode,
+        resolution=args.resolution,
         inputs={},
         tracking={},
     )
@@ -263,11 +279,10 @@ def run(args):
     # Finish rendering before timing any replay.
     CACHE.mkdir(exist_ok=True, parents=True)
     jobs = []
-    for layout in args.layouts:
-        for motion in args.motions:
-            data, record = prepare(layout, motion)
-            metadata["inputs"][layout + "/" + motion] = record
-            jobs.append((layout, motion, data))
+    for layout, motion, data, record in inputs:
+        validate_rig(data, record["simulation"])
+        metadata["inputs"][layout + "/" + motion] = record
+        jobs.append((layout, motion, data))
     save(root / "manifest.json", metadata)
     cases = []
     measurements = []
@@ -285,6 +300,7 @@ def run(args):
                 parallel_decode=args.parallel_decode,
             )
         )
+        metadata["tracking"][layout + "/" + motion] = tracking
         baseline = None
         for workers in args.workers:
             work = path / str(workers)
@@ -406,6 +422,12 @@ def run(args):
 
 def arguments(parser):
     parser.add_argument("--out", type=Path, default=ROOT / "runs/mocap-bench")
+    parser.add_argument(
+        "--resolution",
+        choices=RESOLUTIONS,
+        default="720p",
+        help="Per-camera resolution at 30 Hz (default 720p)",
+    )
     parser.add_argument(
         "--before", type=Path, help="Write deltas.csv against a prior mocap run"
     )
