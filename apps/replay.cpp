@@ -31,6 +31,11 @@ json read(const std::filesystem::path &path) {
 }
 Vec vec(const json &a) { return {a.at(0), a.at(1), a.at(2)}; }
 json array(Vec v) { return {v[0], v[1], v[2]}; }
+json rgb(const Appearance &a) {
+  if (!a.valid)
+    return nullptr;
+  return json::array({a.rgb[0], a.rgb[1], a.rgb[2]});
+}
 json serialize(const VirtualTracker &v) {
   Vec r;
   cv::Rodrigues(v.rotation, r);
@@ -45,6 +50,7 @@ json serialize(const VirtualTracker &v) {
           {"angular_velocity", array(v.angularVelocity)},
           {"confidence", v.confidence},
           {"state", names[int(v.state)]},
+          {"rgb", rgb(v.appearance)},
           {"voxel_count", v.voxelIDs.size()}};
 }
 TrackingConfig config(const json &c, std::string name) {
@@ -92,11 +98,14 @@ int main(int argc, char **argv) try {
     streams[j].open((input / (std::to_string(j) + ".avi")).string());
   }
   auto settings = read(argv[2]);
+  bool useColor = settings.value("use_color", true);
   TrackingEngine engine(rig, config(settings, argv[3]));
   std::unique_ptr<FloatingSpheres> spheres;
   SphereSetup calibration;
   if (settings.contains("spheres")) {
     auto &g = settings.at("spheres");
+    if (g.contains("extent_offset"))
+      calibration.extentOffset = vec(g.at("extent_offset"));
     for (auto &node : g.at("nodes"))
       calibration.nodes.push_back({node.at(0), {node.at(1), node.at(2), node.at(3)}, node.at(4)});
     calibration.links = g.at("links").get<std::vector<std::pair<int, int>>>();
@@ -125,12 +134,15 @@ int main(int argc, char **argv) try {
       auto &timing = meta.at("timing").at(j).at(i);
       auto &f = frames.frames[j];
       f.exposure = timing.at("t");
-      if (!streams[j].read(decoded[j]) || decoded[j].size() != cv::Size(rig.width, rig.height))
+      if (!streams[j].read(decoded[j], useColor ? &f.bgr : nullptr) ||
+          decoded[j].size() != cv::Size(rig.width, rig.height))
         throw std::runtime_error("Invalid or truncated input");
       if (timing.at("present").get<bool>())
         f.gray = decoded[j];
-      else
+      else {
         f.gray.release();
+        f.bgr.release();
+      }
     }
     double decode = elapsed(start);
     auto algorithmStart = Clock::now();
@@ -176,14 +188,15 @@ int main(int argc, char **argv) try {
         row["spheres"][calibration.nodes[k].name] = {{"position", array(a.position)},
                                                      {"velocity", array(a.velocity)},
                                                      {"state", names[int(a.state)]},
+                                                     {"rgb", rgb(a.appearance)},
                                                      {"support", a.support}};
       }
     }
     if (argc == 6) {
       json cloud = json::array();
       for (auto &v : engine.snapshot())
-        cloud.push_back(
-            {v.id, v.group, v.position[0], v.position[1], v.position[2], v.confidence, v.age});
+        cloud.push_back({v.id, v.group, v.position[0], v.position[1], v.position[2], v.confidence,
+                         v.age, rgb(v.appearance)});
       vox << cloud.dump() << '\n';
     }
     out << row.dump() << '\n';

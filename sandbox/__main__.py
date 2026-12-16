@@ -18,7 +18,7 @@ def main():
     p.add_argument("--binary", type=Path, default=ROOT / "build/release/replay")
     p.add_argument("--cases", nargs="+")
     p.add_argument("--modes", nargs="+", choices=METHODS)
-    for opt in ("resume", "list", "strict", "video"):
+    for opt in ("resume", "list", "strict", "strict-core","video"):
         p.add_argument("--" + opt, action="store_true")
     p.set_defaults(func=run)
     q = sub.add_parser("compare")

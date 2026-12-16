@@ -7,6 +7,7 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial.transform import Rotation
 
 from .common import read
+from .performance import MAX_MS, P95_MS, core_limits
 
 
 def predictions(path):
@@ -197,6 +198,7 @@ def score(folder, rows):
         "correspondences",
     ]:
         result["mean_" + key] = mean(col(key))
+    result.update(core_limits(col("algorithm_ms")))
     return result, series
 
 
@@ -206,7 +208,8 @@ def goals(row):
         "displacement_p95_cm": 5,
         "jitter_cm": 1,
         "rotation_p95_deg": 10,
-        "p95_algorithm_ms": 10,
+        "core_p95_ms": P95_MS,
+        "core_max_ms": MAX_MS,
         "p95_total_ms": 1000 / row["fps"],
         "peak_mb": 256,
         "cores": 1,
@@ -214,7 +217,10 @@ def goals(row):
     failed = [
         k
         for k, v in thresholds.items()
-        if row[k] is not None and (row[k] > v if k == "cores" else row[k] >= v)
+        if row[k] is not None
+        and (
+            row[k] > v if k in ("cores", "core_p95_ms", "core_max_ms") else row[k] >= v
+        )
     ]
     if row["active"] and row["measured_pct"] <= 99:
         failed.append("availability")

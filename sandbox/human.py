@@ -78,13 +78,12 @@ def skeleton(scene, t, seconds):
     roll = ease(u, 8.85, 9.95) - ease(u, 10.45, 11.55)
     overhead = ease(u, 8.32, 8.95) - ease(u, 11.45, 11.97)
     body = axis(1, yaw) @ axis(2, -88 * roll)
-    tilt = 32 * squat - 24 * sit - 98 * recline
+    # Hinge flexion is thigh pitch plus shin pitch. Reach a supported
+    # seated pose before extending the knees, keeping both angles continuous.
+    tilt = 19 * squat - 24 * sit - 85 * recline
     spine = axis(0, tilt)
-    shin = 51 * squat - 78 * sit - 62 * recline
-    hip = 121 * squat
-    if squat >= 1:
-        # Keep the pelvis at seated height while extending the feet forward.
-        hip = math.degrees(math.acos(0.113 - math.cos(math.radians(shin))))
+    shin = 25 * squat - 78 * sit - 36 * recline
+    hip = 99 * squat + 20 * sit - 29 * recline
     pelvis_y = 0.078 + 0.43 * (
         math.cos(math.radians(hip)) + math.cos(math.radians(shin))
     )
@@ -120,9 +119,9 @@ def skeleton(scene, t, seconds):
         lift = max(0, sign * step)
         knee = link(np.array([0.097 * sign, 0, 0]), axis(0, -hip - 26 * lift), 0.43)
         ankle = link(knee, axis(0, shin + 23 * lift), 0.43)
-        foot = axis(0, -78 * recline)
+        foot = axis(0, -42 * sit - 41 * recline)
         add(ankle + foot @ np.array([0.0, -0.013, 0.066]), foot)
-        shoulder = spine @ np.array([sign * (0.196 - 0.042 * roll), 0.471, 0])
+        shoulder = spine @ np.array([sign * 0.196, 0.471, 0])
         spread = (
             12
             + reach * (80 if sign < 0 else 119)

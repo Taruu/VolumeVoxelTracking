@@ -10,12 +10,14 @@ struct SphereSeed {
 struct SphereSetup {
   std::vector<SphereSeed> nodes;
   std::vector<std::pair<int, int>> links, braces;
+  Vec extentOffset{}; // Calibration center of full subject relative to selected markers.
 };
 struct SpherePose {
   Vec position, velocity{};
   double last = -INFINITY;
   int support = 0;
   State state = State::Lost;
+  Appearance appearance{};
 };
 // Shape-agnostic marker graph. All placements and connectivity are supplied at calibration.
 class FloatingSpheres {

@@ -15,7 +15,7 @@ from sandbox.sphere_cases import cases, simulation
 
 class SphereTests(unittest.TestCase):
     def test_rectified_pairs_in_every_trial(self):
-        self.assertEqual(len(list(cases())), 24)
+        self.assertEqual(len(list(cases())), 44)
         for layout, motion in cases():
             rig = cameras(simulation(layout, motion))
             self.assertEqual(len(rig), 4)

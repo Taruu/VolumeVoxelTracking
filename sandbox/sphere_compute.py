@@ -7,6 +7,7 @@ import numpy as np
 
 from .common import ROOT, read, save
 from .evaluation import predictions
+from .performance import core_limits
 from .sphere_cases import ROLES, requested_rate
 
 
@@ -77,6 +78,7 @@ def profile(rows, fps):
         for key, vals in times.items()
     }
     return dict(
+        **core_limits(times["algorithm"]),
         frames=len(rows),
         fps=fps,
         seconds=len(rows) / fps,
@@ -146,6 +148,9 @@ def summarize(root):
                 "fps",
                 "frames",
                 "late",
+                "core_pass",
+                "core_over60",
+                "core_over80",
                 "peak_mib",
                 "cpu_one_core_pct",
                 "within10_pct",
@@ -161,6 +166,9 @@ def summarize(root):
                     fps,
                     d["frames"],
                     d["late"],
+                    d["core_pass"],
+                    d["core_over60"],
+                    d["core_over80"],
                     d["peak_mib"],
                     d["stages"]["cpu"]["budget_pct"],
                     score,

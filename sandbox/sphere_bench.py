@@ -8,6 +8,7 @@ from scipy.spatial.transform import Rotation
 
 from .common import DEFAULT, ROOT, read, save
 from .evaluation import predictions
+from .performance import core_limits
 from .runner import cache_key, dataset, fingerprint
 from .sphere_cases import (
     CACHE,
@@ -22,14 +23,43 @@ from .sphere_compute import device, summarize
 from .sphere_motion import analyze_motion
 
 OUT = ROOT / "runs/spheres"
-PAIRS = ((2, 3), (4, 5), (6, 7))
+EXTENDED = ROLES + ("head", "left_hand", "right_hand")
+LOWER = ("hip", "left_knee", "right_knee", "left_foot", "right_foot")
 
 
-def reference(frame):
+def calibration(motion, lower=False):
+    graph = read(ROOT / "configs/standing.json")
+    if motion in ("supine", "blanket"):
+        for node in graph["nodes"]:
+            _, x, y, z, _ = node
+            node[1:4] = [x, 0.61 + z - 0.10, -1.25 - (y - 0.94)]
+    if not lower:
+        return graph
+    nodes = sorted(
+        [n for n in graph["nodes"] if n[0] in LOWER], key=lambda n: LOWER.index(n[0])
+    )
+
+    def midpoint(seeds):
+        points = np.array([n[1:4] for n in seeds])
+        return (points.min(0) + points.max(0)) / 2
+
+    return dict(
+        nodes=nodes,
+        links=[[0, 1], [0, 2], [1, 3], [2, 4]],
+        braces=[],
+        extent_offset=(midpoint(graph["nodes"]) - midpoint(nodes)).tolist(),
+    )
+
+
+def reference(frame, roles=ROLES):
     # The distal end of the upper arm or thigh is the true joint centre.
     parts = {o["part"]: o for o in frame["objects"]}
     xyz = []
-    for role in ROLES:
+    joints = parts["pelvis"].get("joints", {})
+    for role in roles:
+        if role in joints:
+            xyz.append(np.array(joints[role]))
+            continue
         name = (
             role.replace("hip", "pelvis")
             .replace("knee", "thigh")
@@ -48,7 +78,9 @@ def reference(frame):
 
 def write_table(path, rows):
     with path.open("w", newline="") as file:
-        w = csv.DictWriter(file, fieldnames=rows[0].keys())
+        w = csv.DictWriter(
+            file, fieldnames=list(dict.fromkeys(k for row in rows for k in row))
+        )
         w.writeheader()
         w.writerows(rows)
 
@@ -57,7 +89,15 @@ def percentile(vals, q=50):
     return float(np.percentile(vals, q)) if len(vals) else None
 
 
-def analyze(data, folder, layout, motion, fps=SETTINGS["simulation"]["fps"]):
+def analyze(
+    data,
+    folder,
+    layout,
+    motion,
+    fps=SETTINGS["simulation"]["fps"],
+    roles=ROLES,
+    filename="evaluation.json",
+):
     gt = read(data / "truth/frames.json")
     rows = predictions(folder / "predictions.jsonl")
     frames = []
@@ -65,20 +105,25 @@ def analyze(data, folder, layout, motion, fps=SETTINGS["simulation"]["fps"]):
     states = []
     paired = []
     swaps = 0
+    pairs_lr = [
+        (roles.index(r), roles.index(r.replace("left", "right")))
+        for r in roles
+        if r.startswith("left_")
+    ]
     for g, r in zip(gt, rows, strict=True):
         if g["frame"] != r["frame"] or abs(r["t"] - g["t"]) > 1.0e-6:
             raise ValueError("Frame alignment")
         if not g["objects"]:
             continue
-        truth = reference(g)
-        tracks = [r["spheres"][role] for role in ROLES]
+        truth = reference(g, roles)
+        tracks = [r["spheres"][role] for role in roles]
         state = [s["state"] for s in tracks]
         pos = np.array([s["position"] for s in tracks])
         measured = np.isin(state, ["tracking", "discovered"])
         distance = 100 * np.linalg.norm(pos - truth, axis=1)
         if not np.isfinite(distance).all():
             raise ValueError("Invalid positions")
-        for a, b in PAIRS:
+        for a, b in pairs_lr:
             if (
                 measured[a]
                 and measured[b]
@@ -119,12 +164,12 @@ def analyze(data, folder, layout, motion, fps=SETTINGS["simulation"]["fps"]):
                 (
                     f["t"] - frames[start]["t"]
                     for f in frames[start:]
-                    if f["within10"] >= 6
+                    if f["within10"] >= int(np.ceil(0.75 * len(roles)))
                 ),
                 None,
             )
     per_role = []
-    for i, role in enumerate(ROLES):
+    for i, role in enumerate(roles):
         vals = err[measured[:, i], i]
         per_role.append(
             dict(
@@ -142,6 +187,12 @@ def analyze(data, folder, layout, motion, fps=SETTINGS["simulation"]["fps"]):
         layout=layout,
         motion=motion,
         frames=len(frames),
+        role_count=len(roles),
+        **core_limits([r["algorithm_ms"] for r in live]),
+        cpu_one_core_pct=float(np.mean([r.get("cpu_ms", 0.0) for r in live]))
+        * fps
+        / 10,
+        peak_mib=max(r.get("rss_mb", 0.0) for r in live),
         stereo_pairs=2,
         both_pairs=sum(v == 2 for v in paired),
         one_pair=sum(v == 1 for v in paired),
@@ -157,7 +208,7 @@ def analyze(data, folder, layout, motion, fps=SETTINGS["simulation"]["fps"]):
         within5_pct=100 * (measured & (err <= 5)).mean(),
         within10_pct=100 * correct.mean(),
         within15_pct=100 * (measured & (err <= 15)).mean(),
-        all8_within10_pct=100 * correct.all(axis=1).mean(),
+        all_within10_pct=100 * correct.all(axis=1).mean(),
         median_cm=percentile(err[measured]),
         mean_cm=float(err[measured].mean()) if measured.any() else None,
         p95_cm=percentile(err[measured], 95),
@@ -167,9 +218,16 @@ def analyze(data, folder, layout, motion, fps=SETTINGS["simulation"]["fps"]):
         total_p95_ms=percentile([r["total_ms"] for r in live], 95),
         late=sum(r["total_ms"] > 1000 / fps for r in live),
     )
-    save(
-        folder / "evaluation.json", dict(summary=summary, roles=per_role, frames=frames)
-    )
+    if roles == ROLES:
+        summary["all8_within10_pct"] = summary["all_within10_pct"]
+    if motion in ("supine", "blanket"):
+        inside = np.array([1.7 <= f["t"] <= 4.9 for f in frames])
+        summary["covered_window_pct"] = float(100 * correct[inside].mean())
+        summary["window_measured_pct"] = float(100 * measured[inside].mean())
+        summary["window_body_pixels"] = float(
+            np.mean([sum(f["pixels"]) for f, on in zip(frames, inside) if on])
+        )
+    save(folder / filename, dict(summary=summary, roles=per_role, frames=frames))
     return summary, per_role
 
 
@@ -196,11 +254,12 @@ def run(root=OUT, fps=SETTINGS["simulation"]["fps"]):
         if len(read(data / "input/rig.json")["cameras"]) != 4:
             raise ValueError("Two stereo pairs required")
         save(folder / "case.json", dict(simulation=sim, dataset=cache_key(sim)))
+        save(folder / "tracking.json", config | dict(spheres=calibration(motion)))
         subprocess.run(
             [
                 binary,
                 data / "input",
-                root / "tracking.json",
+                folder / "tracking.json",
                 "persistent",
                 folder / "predictions.jsonl",
                 folder / "voxels.jsonl",

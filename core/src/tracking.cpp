@@ -184,13 +184,24 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
     size_t track, group;
   };
   std::vector<Edge> edges;
+  std::vector<Appearance> colors;
+  for (const auto &g : groups) {
+    cv::Vec3d sum{};
+    int n = 0;
+    for (auto &p : g.points)
+      if (p.appearance.valid) {
+        sum += cv::Vec3d(p.appearance.rgb);
+        ++n;
+      }
+    colors.push_back(n ? Appearance{cv::Vec3b(sum * (1. / n)), true} : Appearance{});
+  }
   for (size_t i = 0; i < tracks.size(); i++) {
     auto &v = tracks[i].value;
     v.position += v.velocity * dt;
     for (size_t j = 0; j < groups.size(); j++) {
       double d = cv::norm(v.position - groups[j].center);
       if (d < .20 + std::min(.55, 5 * dt + time - tracks[i].last))
-        edges.push_back({d, i, j});
+        edges.push_back({d + .14 * v.appearance.difference(colors[j]), i, j});
     }
   }
   std::sort(edges.begin(), edges.end(), [](auto a, auto b) { return a.cost < b.cost; });
@@ -230,6 +241,7 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
       continue;
     }
     auto &g = groups[assigned[i]];
+    v.appearance.observe(colors[assigned[i]], .20);
     bool initial = tr.last == time;
     v.state = initial ? State::Discovered : State::Tracking;
     Vec before = tr.measured;
@@ -266,7 +278,8 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
           auto &old = voxels[k];
           Vec diff = old.point + delta - obs.point;
           double color = (old.color - obs.color) * .00065;
-          double cost = diff.dot(diff) + color * color;
+          double cost =
+              diff.dot(diff) + color * color + .0025 * old.appearance.difference(obs.appearance);
           if (cost < best && !taken.contains(k)) {
             best = cost;
             chosen = k;
@@ -274,7 +287,8 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
         }
       });
       if (chosen == voxels.size()) {
-        voxels.push_back({nextVoxel++, v.id, obs.point, v.velocity, double(obs.color), .5, time});
+        voxels.push_back({nextVoxel++, v.id, obs.point, v.velocity, double(obs.color), .5, time,
+                          obs.appearance});
       } else {
         taken.insert(chosen);
         auto &old = voxels[chosen];
@@ -287,6 +301,7 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
         old.point = obs.point;
         old.last = time;
         old.color = obs.color;
+        old.appearance.observe(obs.appearance, .45);
         old.confidence = std::min(1., old.confidence + .12);
         diag.correspondences++;
       }
@@ -333,7 +348,8 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
             for (auto &point : pts) {
               Vec diff = point.point - aim;
               double color = .001 * (sample.color - point.color);
-              double cost = diff.dot(diff) + color * color;
+              double cost = diff.dot(diff) + color * color +
+                            .0025 * sample.appearance.difference(point.appearance);
               if (cost < bestCost) {
                 winner = &point;
                 bestCost = cost;

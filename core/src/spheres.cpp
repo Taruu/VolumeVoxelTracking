@@ -34,9 +34,12 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
   double dt = std::min(.15, time - previous);
   previous = time;
   std::vector<Vec> cloud;
+  std::vector<Appearance> colors;
   for (auto &v : samples)
-    if (v.age == 0 && v.confidence > 0)
+    if (v.age == 0 && v.confidence > 0) {
       cloud.push_back(v.position);
+      colors.push_back(v.appearance);
+    }
   const size_t n = poses.size();
   std::vector<Vec> p(n), sum(n);
   std::vector<double> weights(n);
@@ -64,7 +67,7 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
         refLo[k] = std::min(refLo[k], a.center[k]);
         refHi[k] = std::max(refHi[k], a.center[k]);
       }
-    Vec translation = (lo + hi - refLo - refHi) * .5;
+    Vec translation = (lo + hi - refLo - refHi) * .5 - setup.extentOffset;
     for (size_t i = 0; i < n; ++i)
       poses[i] = {setup.nodes[i].center + translation};
     initialized = true;
@@ -87,7 +90,8 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
       Vec d = p[j] - p[i];
       segments.push_back({i, j, d, 1. / std::max(1.e-8, d.dot(d))});
     }
-    for (Vec obs : cloud) {
+    for (size_t idx = 0; idx < cloud.size(); idx++) {
+      Vec obs = cloud[idx];
       double best = .44 * .44, u = 0;
       Vec diff{};
       int a = -1, b = -1;
@@ -96,6 +100,14 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
         double t = std::clamp(rel.dot(s.axis) * s.inverse, 0., 1.);
         Vec offset = rel - s.axis * t;
         double cost = offset.dot(offset);
+        if (cost >= best)
+          continue;
+        // A bounded soft term lets geometry dominate when a sleeve changes color.
+        if (colors[idx].valid) {
+          const auto &left = poses[s.a].appearance, &right = poses[s.b].appearance;
+          cost +=
+              .0064 * ((1 - t) * left.difference(colors[idx]) + t * right.difference(colors[idx]));
+        }
         if (cost < best) {
           best = cost;
           diff = offset;
@@ -107,7 +119,7 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
       if (a < 0)
         continue;
       double radius = setup.nodes[a].radius * (1 - u) + setup.nodes[b].radius * u;
-      double dist = std::sqrt(best);
+      double dist = cv::norm(diff);
       double w = std::min(1., .12 / std::max(.001, dist - radius));
       // Retain a modest centroid attraction on incomplete visible surfaces.
       Vec change = diff * std::clamp(1. - .77 * radius / std::max(dist, .01), -.34, .89);
@@ -133,9 +145,21 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
   for (size_t i = 0; i < n; i++) {
     auto &state = poses[i];
     int support = 0;
-    for (Vec point : cloud)
-      if (cv::norm(point - p[i]) < setup.nodes[i].radius + .052)
-        ++support;
+    Vec rgb{};
+    int painted = 0;
+    for (size_t j = 0; j < cloud.size(); j++) {
+      if (cv::norm(cloud[j] - p[i]) >= setup.nodes[i].radius + .052)
+        continue;
+      if (colors[j].valid) {
+        if (state.appearance.difference(colors[j]) > .86)
+          continue;
+        rgb += Vec(colors[j].rgb);
+        painted++;
+      }
+      ++support;
+    }
+    if (painted >= 4)
+      state.appearance.observe({cv::Vec3b(rgb * (1. / painted)), true}, .085);
     state.support = support;
     if (support >= 4) {
       state.state = std::isfinite(state.last) ? State::Tracking : State::Discovered;

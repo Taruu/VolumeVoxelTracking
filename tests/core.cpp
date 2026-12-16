@@ -168,3 +168,49 @@ TEST(Spheres, TranslationOcclusionAndReentry) {
   graph.links[0].second = 2;
   EXPECT_THROW(FloatingSpheres{graph}, std::invalid_argument);
 }
+TEST(Color, StereoAppearanceAndFallback) {
+  TrackingEngine engine(testRig());
+  engine.process(blank(0));
+  auto f = target(.03);
+  for (auto &eye : f.frames)
+    eye.bgr = cv::Mat(eye.gray.size(), CV_8UC3, cv::Scalar(40, 100, 216));
+  auto tracks = engine.process(f).trackers;
+  ASSERT_FALSE(tracks.empty());
+  ASSERT_TRUE(tracks[0].appearance.valid);
+  EXPECT_EQ(tracks[0].appearance.rgb, cv::Vec3b(216, 104, 40));
+  auto cloud = engine.snapshot();
+  ASSERT_FALSE(cloud.empty());
+  EXPECT_EQ(cloud[0].appearance.rgb, cv::Vec3b(216, 104, 40));
+  Appearance red{cv::Vec3b(190, 40, 20), true};
+  EXPECT_DOUBLE_EQ(red.difference({cv::Vec3b(210, 60, 40), true}), 0);
+  EXPECT_GT(red.difference({cv::Vec3b(20, 40, 190), true}), .9);
+  EXPECT_EQ(red.difference({}), 0);
+  f.time = .06;
+  f.frames[0].bgr = f.frames[0].gray;
+  EXPECT_THROW(engine.process(f), std::invalid_argument);
+  engine.reset();
+  engine.process(blank(0));
+  engine.process(target(.03));
+  auto gray = engine.snapshot();
+  ASSERT_FALSE(gray.empty());
+  EXPECT_FALSE(gray.front().appearance.valid);
+}
+TEST(Color, RejectConflictingSphereSupport) {
+  FloatingSpheres body({{{"left", {0, 0, 0}, .06}, {"right", {.4, 0, 0}, .06}}, {{0, 1}}, {}});
+  std::vector<VoxelSnapshot> points;
+  for (double x : {0., .4})
+    for (int k = 0; k < 12; k++)
+      points.push_back({points.size(),
+                        0,
+                        {x, .06 * std::cos(k * CV_PI / 6), .06 * std::sin(k * CV_PI / 6)},
+                        1,
+                        0,
+                        {{220, 40, 30}, true}});
+  auto markers = body.update(0, points);
+  EXPECT_TRUE(markers[0].appearance.valid);
+  EXPECT_EQ(markers[1].state, State::Discovered);
+  for (auto &point : points)
+    point.appearance.rgb = {30, 50, 225};
+  EXPECT_EQ(body.update(.05, points)[0].state, State::Predicted);
+  EXPECT_EQ(body.update(.30, points)[1].state, State::Lost);
+}

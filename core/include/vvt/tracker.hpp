@@ -27,6 +27,7 @@ struct CameraRig {
 struct Frame {
   cv::Mat gray;
   double exposure;
+  cv::Mat bgr{}; // Optional aligned CV_8UC3, borrowed like gray.
 }; // borrowed CV_8UC1, empty for missing cameras
 struct FrameSet {
   double time;
@@ -45,6 +46,29 @@ struct TrackingConfig {
   std::vector<Selection> selections;
 };
 enum class State { Discovered, Tracking, Predicted, Lost };
+// Camera-derived, low precision RGB. Invalid means no chroma was supplied.
+struct Appearance {
+  cv::Vec3b rgb{};
+  bool valid = false;
+  double difference(const Appearance &other) const {
+    if (!valid || !other.valid)
+      return 0;
+    int r = int(rgb[0]) - other.rgb[0], g = int(rgb[1]) - other.rgb[1],
+        b = int(rgb[2]) - other.rgb[2];
+    // Subtract common intensity changes before comparing clothing colors.
+    return std::min(1., ((r - g) * (r - g) + (b - g) * (b - g) + (b - r) * (b - r)) / 32000.);
+  }
+  void observe(Appearance next, double rate) {
+    if (!next.valid)
+      return;
+    if (!valid) {
+      *this = next;
+      return;
+    }
+    for (int k = 0; k < 3; k++)
+      rgb[k] = cv::saturate_cast<uchar>((1 - rate) * rgb[k] + rate * next.rgb[k]);
+  }
+};
 struct VirtualTracker {
   uint64_t id = 0;
   State state = State::Discovered;
@@ -53,6 +77,7 @@ struct VirtualTracker {
   double confidence = 0;
   bool rotationValid = false;
   std::vector<uint64_t> voxelIDs;
+  Appearance appearance{};
 };
 struct Diagnostics {
   bool discovery = true;
@@ -70,6 +95,7 @@ struct VoxelSnapshot {
   uint64_t id, group;
   Vec position;
   double confidence, age;
+  Appearance appearance{};
 };
 class TrackingEngine {
   struct Impl;

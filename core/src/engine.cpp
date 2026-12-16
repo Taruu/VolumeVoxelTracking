@@ -86,6 +86,7 @@ TrackingResult Pipeline::step(const FrameSet &frames) {
     throw std::invalid_argument("Frame order or camera count mismatch");
   for (auto &f : frames.frames)
     if (!std::isfinite(f.exposure) ||
+        (!f.bgr.empty() && (f.bgr.type() != CV_8UC3 || f.bgr.size() != f.gray.size())) ||
         (!f.gray.empty() &&
          (f.gray.type() != CV_8UC1 || f.gray.size() != cv::Size(rig.width, rig.height))))
       throw std::invalid_argument("Unexpected frame format");
@@ -132,7 +133,8 @@ TrackingEngine::~TrackingEngine() = default;
 std::vector<VoxelSnapshot> TrackingEngine::snapshot() const {
   std::vector<VoxelSnapshot> result;
   for (auto &v : data->voxels)
-    result.push_back({v.id, v.group, v.point, v.confidence, data->previousTime - v.last});
+    result.push_back(
+        {v.id, v.group, v.point, v.confidence, data->previousTime - v.last, v.appearance});
   return result;
 }
 void TrackingEngine::reset() { data = std::make_unique<Impl>(data->rig, data->cfg); }

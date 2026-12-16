@@ -19,6 +19,7 @@ struct Observation {
   Vec point;
   int color;
   double texture;
+  Appearance appearance{};
 };
 struct Tile {
   int last = -1000000;
@@ -32,6 +33,7 @@ struct Voxel {
   uint64_t id, group;
   Vec point, velocity;
   double color, confidence, last;
+  Appearance appearance{};
 };
 struct Group {
   Vec center;

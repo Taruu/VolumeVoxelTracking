@@ -3,7 +3,7 @@
 #include <ctime>
 #include <iostream>
 using namespace vvt;
-void measure(int workers) {
+bool measure(int workers) {
   cv::setNumThreads(workers);
   CameraRig rig{1280, 720, 5, {}};
   FrameSet f{};
@@ -29,11 +29,16 @@ void measure(int workers) {
   }
   const double cores = (std::clock() - cpu) * 30. / (100. * CLOCKS_PER_SEC);
   std::sort(durations.begin(), durations.end());
+  bool ok = durations[94] <= 60 && durations.back() <= 80;
   std::cout << "OpenCV workers=" << workers
             << " empty 720p x4 at 30 Hz, engine only, ms p50=" << durations[49]
-            << " p95=" << durations[94] << " cores=" << cores << "\n";
+            << " p95=" << durations[94] << " max=" << durations.back() << " core_pass=" << ok
+            << " cores=" << cores << "\n";
+  return ok;
 }
 int main() {
+  bool ok = true;
   for (int n : {1, 2, 4})
-    measure(n);
+    ok &= measure(n);
+  return ok ? 0 : 2;
 }

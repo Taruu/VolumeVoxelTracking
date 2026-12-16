@@ -39,6 +39,7 @@ def simulation(layout, motion, fps=SETTINGS["simulation"]["fps"]):
         | SETTINGS["simulation"]
         | dict(
             fps=fps,
+            rgb=True,
             rigs=rigs,
             scene="human_lab_" + motion,
             seconds=SETTINGS["motions"][motion],

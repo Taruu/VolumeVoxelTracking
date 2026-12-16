@@ -5,6 +5,7 @@ import math
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from . import mocap
 from .challenges import exercise
 from .human import NAMES, skeleton
 
@@ -133,4 +134,7 @@ def truth(c, t):
                 observable=c["texture"] != "uniform",
             )
         )
+    clip = c["scene"].removeprefix("human_lab_")
+    if result and clip in mocap.CLIPS:
+        result[0]["joints"] = mocap.pose(clip, t)[1]
     return result

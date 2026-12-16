@@ -32,7 +32,14 @@ def cache_key(sim):
             np.__version__,
             *[
                 fingerprint(ROOT / "sandbox" / name)
-                for name in ("renderer.py", "scene.py", "human.py", "challenges.py")
+                for name in (
+                    "renderer.py",
+                    "scene.py",
+                    "human.py",
+                    "challenges.py",
+                    "mocap.py",
+                    "materials.py",
+                )
             ],
         ]
     )
@@ -239,6 +246,9 @@ def run(args):
     info.update(complete=True, finished=time.time())
     save(manifest, info)
     print(folder / "results.csv")
+    print(f"Core timing failures: {sum(not r['core_pass'] for r in rows)}/{len(rows)}")
+    if getattr(args, "strict_core", False) and any(not r["core_pass"] for r in rows):
+        raise SystemExit(2)
     if args.strict and any(r["failed_goals"] for r in rows):
         raise SystemExit(2)
 

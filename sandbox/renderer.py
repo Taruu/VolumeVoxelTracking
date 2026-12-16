@@ -9,6 +9,7 @@ import numpy as np
 from .challenges import bedroom
 from .common import save
 from .human import SIZES
+from .materials import dye, quilt
 from .scene import cameras, objects, truth
 
 
@@ -203,6 +204,12 @@ def render_frame(c, v, t, bg, texture, rng, index):
                     texture,
                     (b * h // bands, (b + 1) * h // bands),
                 )
+        if c["scene"] == "human_lab_blanket":
+            quilt(buf, v, time, draw, texture)
+        if c.get("rgb"):
+            buf = (dye(buf[0], buf[2], c["scene"].startswith("human_")), buf[1], buf[2])
+        if c["scene"] == "human_lab_blanket":
+            buf[2][buf[2] == 18] = 0
         return buf
 
     im, z, labels = expose(t)
@@ -225,7 +232,7 @@ def render_frame(c, v, t, bg, texture, rng, index):
             np.array([c["distortion"], 0.0, 0.0, 0.0]),
             None,
             K,
-            im.shape[::-1],
+            im.shape[:2][::-1],
             cv.CV_32FC1,
         )
         im = cv.remap(im, *maps, cv.INTER_LINEAR)
@@ -278,7 +285,7 @@ def generate(folder, c):
     save(private / "cameras.json", views)
     scale = {"high": 58, "medium": 30, "low": 9, "uniform": 0}[c["texture"]]
     tex = np.random.default_rng(c["seed"]).uniform(
-        -scale, scale, (c["count"], 3, 24, 24)
+        -scale, scale, (c["count"] + int(c["scene"] == "human_lab_blanket"), 3, 24, 24)
     )
     if c["scene"].startswith("human_"):
         # Keep a few pixels per texture feature on narrow limbs.
@@ -293,7 +300,11 @@ def generate(folder, c):
         path.mkdir()
         timing = []
         output = cv.VideoWriter(
-            str(public / f"{j}.avi"), cv.VideoWriter_fourcc(*"FFV1"), fps, (w, h), False
+            str(public / f"{j}.avi"),
+            cv.VideoWriter_fourcc(*"FFV1"),
+            fps,
+            (w, h),
+            bool(c.get("rgb")),
         )
         if not output.isOpened():
             raise RuntimeError("FFV1 encoding unavailable")

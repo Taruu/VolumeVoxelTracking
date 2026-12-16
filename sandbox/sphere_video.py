@@ -32,16 +32,16 @@ MOTIONS = {
     "exit": "Leave all views and return",
 }
 REELS = ["opposite-180", "near-45", "corners-90", "side-90", "side-90", "side-90"]
-NAMES = [
-    "Hip",
-    "Chest",
-    "Left foot",
-    "Right foot",
-    "Left knee",
-    "Right knee",
-    "Left elbow",
-    "Right elbow",
-]
+RECORDED = {
+    "dance": "Dance and pirouette",
+    "stool": "Sit on a high stool and stand",
+    "jumps": "Turning jumps",
+}
+ADDITIONAL = {
+    **RECORDED,
+    "supine": "Heel slides on the bed",
+    "blanket": "The same moves under a quilt",
+}
 
 
 def page(tag, heading):
@@ -64,7 +64,7 @@ def page(tag, heading):
 
 def intro(settings):
     img = page(
-        "DUAL STEREO    /    24 TRIALS",
+        "DUAL STEREO    /    SIX SCRIPTED MOVES",
         "Can eight virtual trackers follow a moving body?",
     )
     title(
@@ -155,9 +155,14 @@ TINTS = (
 )
 
 
-def map3d(img, stick, cloud, frame, row, motion, size, graph):
+def map3d(img, stick, cloud, frame, row, motion, size, graph, roles=ROLES):
     # Fixed world-space framing even when no cameras can see the subject.
     origin, scale, yaw, pitch = {
+        "dance": ([0.26, 0.98, 0.46], 210, 23, 17),
+        "stool": ([-0.25, 0.90, 0], 268, 25, 17),
+        "jumps": ([0, 1.15, 0.22], 239, 22, 17),
+        "supine": ([0, 0.66, -1.25], 257, 62, 38),
+        "blanket": ([0, 0.66, -1.25], 257, 62, 38),
         "exit": ([1.07, 0.87, 1.12], 226, -17, 24),
         "wall": ([0.62, 0.9, 0], 245, 15, 19),
         "bed": ([0, 0.84, -0.35], 296, 55, 17),
@@ -181,17 +186,26 @@ def map3d(img, stick, cloud, frame, row, motion, size, graph):
             cv.line(img, *proj(ends), LINE if not k else (54, 44, 33), 1, cv.LINE_AA)
     stick[:] = img
     draw_skeleton(stick, row, proj, graph)
-    points = np.array([v[2:5] for v in cloud if v[6] == 0])
+    fresh = [v for v in cloud if v[6] == 0]
+    points = np.array([v[2:5] for v in fresh])
     if len(points):
         depth = (points - origin) @ [-s * cp, sp, c * cp]
         order = np.argsort(depth)
         cube = proj(points[order, None, :] + CORNERS[None, :, :] * size * 0.96)
-        for poly, j in zip(cube, np.clip(15 + depth[order] * 22, 0, 31).astype(int)):
+        shades = [TINTS[k] for k in np.clip(15 + depth[order] * 22, 0, 31).astype(int)]
+        if any(len(v) > 7 and v[7] for v in fresh):
+            bgr = np.array([(v[7] or [150, 155, 165])[::-1] for v in fresh])[order]
+            shades = (
+                (bgr[:, None, :] * np.array([0.88, 0.62, 1.0])[None, :, None])
+                .astype(int)
+                .tolist()
+            )
+        for poly, colors in zip(cube, shades, strict=True):
             for idx, side in enumerate(
                 FACES if yaw < 0 else [FACES[0], [0, 1, 3, 2], FACES[2]]
             ):
-                cv.fillConvexPoly(img, poly[side], TINTS[j][idx], cv.LINE_AA)
-    for i, role in enumerate(ROLES):
+                cv.fillConvexPoly(img, poly[side], colors[idx], cv.LINE_AA)
+    for i, role in enumerate(roles):
         track = row["spheres"][role]
         ref = proj(frame["reference"][i])
         pt = proj(track["position"])
@@ -232,6 +246,8 @@ def draw_skeleton(img, row, project, graph):
             if name in ROLES
             else WHITE
         )
+        if node.get("rgb") and node["state"] != "predicted":
+            color = tuple(node["rgb"][::-1])
         cv.circle(img, pt, radius + 2, INK, -1, cv.LINE_AA)
         cv.circle(
             img,
@@ -246,17 +262,22 @@ def draw_skeleton(img, row, project, graph):
         title(img, "No connected points", 174, 299, 21, GRAY)
 
 
-def reel(root, layout, motion, index, settings):
+def reel(root, layout, motion, index, settings, extended=False, cloud_path=None):
     path = root / layout / motion
     source = CACHE / read(path / "case.json")["dataset"] / "input"
-    data = read(path / "evaluation.json")
-    graph = read(root / "tracking.json")["spheres"]
+    data = read(path / ("extended.json" if extended else "evaluation.json"))
+    roles = [r["role"] for r in data["roles"]]
+    step = 1830 // len(roles)
+    graph = read(
+        (path if (path / "tracking.json").exists() else root) / "tracking.json"
+    )["spheres"]
     frames = {f["frame"]: f for f in data["frames"]}
     fps = settings["simulation"]["fps"]
     history = deque(maxlen=fps)
     images = [cv.VideoCapture(str(source / f"{i}.avi")) for i in range(4)]
     base = page(
-        f"MOTION    /    0{index + 1} OF 06     •     {fps} FPS", MOTIONS[motion]
+        f"{'CMU MOTION CAPTURE' if motion in RECORDED else 'SCRIPTED MOTION'}    /    {len(roles)} TRACKERS     •     {fps} FPS",
+        (MOTIONS | ADDITIONAL)[motion],
     )
     title(
         base,
@@ -272,8 +293,16 @@ def reel(root, layout, motion, index, settings):
     title(base, "CONNECTED TRACKERS", 1336, 171, 21, GRAY, True)
     base[216:812, 767:1312] = PANEL
     base[216:812, 1336:1881] = PANEL
-    for i, role in enumerate(NAMES):
-        title(base, role, 46 + 230 * i, 822, 21, GRAY, True)
+    for i, role in enumerate(roles):
+        title(
+            base,
+            role.replace("_", " ").capitalize(),
+            46 + step * i,
+            822,
+            21,
+            GRAY,
+            True,
+        )
     for i, label in enumerate(["PAIR A    /    L + R", "PAIR B    /    L + R"]):
         title(base, label, 46, 171 + 304 * i, 20, MINT, True)
     for i, label in enumerate(
@@ -301,7 +330,7 @@ def reel(root, layout, motion, index, settings):
     try:
         with (
             open(path / "predictions.jsonl") as pred,
-            open(path / "voxels.jsonl") as vox,
+            open(cloud_path or path / "voxels.jsonl") as vox,
         ):
             for n, (line, cloud) in enumerate(zip(pred, vox, strict=True)):
                 cams = [cap.read()[1] for cap in images]
@@ -335,8 +364,9 @@ def reel(root, layout, motion, index, settings):
                     motion,
                     settings["tracking"]["voxel"],
                     graph,
+                    roles,
                 )
-                for i, (role, e) in enumerate(zip(ROLES, f["error_cm"], strict=True)):
+                for i, (role, e) in enumerate(zip(roles, f["error_cm"], strict=True)):
                     state = row["spheres"][role]["state"]
                     text = f"{e:.1f} cm" if e is not None else state
                     color = (
@@ -344,7 +374,7 @@ def reel(root, layout, motion, index, settings):
                         if e is not None
                         else (GOLD if state == "predicted" else GRAY)
                     )
-                    title(img, text, 46 + 230 * i, 853, 28, color, True)
+                    title(img, text, 46 + step * i, 853, 28, color, True)
                 status = (
                     f"{f['visible_pairs']} of 2 pairs see the body"
                     if sum(f["pixels"])
@@ -399,7 +429,7 @@ def reel(root, layout, motion, index, settings):
                     MINT if load < 100 else RED,
                     -1,
                 )
-                title(img, f"{f['within10']} / 8", 1240, 958, 31, MINT, True)
+                title(img, f"{f['within10']} / {len(roles)}", 1240, 958, 31, MINT, True)
                 title(
                     img,
                     f"{f['t'] - data['frames'][0]['t']:.2f} s",

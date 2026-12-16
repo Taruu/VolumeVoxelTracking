@@ -196,6 +196,26 @@ void Pipeline::stereo(const FrameSet &frames, int j, std::vector<Observation> &p
             !l.mask.at<uchar>(y, x - 2) || !l.mask.at<uchar>(y, x + 2))
           texture = 0;
         Observation obs{cam.reconstruct(x, y, d), intensity, texture};
+        // Use the surface patch in both images, excluding background pixels.
+        cv::Vec3i sum{};
+        int count = 0;
+        for (int eye = 0; eye < 2; eye++) {
+          const auto &rgb = frames.frames[j + eye].bgr;
+          if (rgb.empty())
+            continue;
+          int cx = eye ? xr : x;
+          for (int yy = y - 1; yy <= y + 1; yy++)
+            for (int xx = std::max(0, cx - 1); xx <= std::min(w - 1, cx + 1); xx++)
+              if (views[j + eye].mask.at<uchar>(yy, xx)) {
+                sum += cv::Vec3i(rgb.at<cv::Vec3b>(yy, xx));
+                ++count;
+              }
+        }
+        if (count) {
+          obs.appearance.valid = true;
+          for (int k = 0; k < 3; ++k)
+            obs.appearance.rgb[k] = uchar(((sum[2 - k] / count) / 16) * 16 + 8);
+        }
         tile->cloud.push_back(obs);
         points.push_back(obs);
       }

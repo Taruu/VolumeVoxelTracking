@@ -7,5 +7,5 @@
     "corners-90": [[-2.37,2.22,2.37],[2.37,2.22,2.37]],
     "opposite-180": [[-2.37,2.22,2.37],[2.37,1.55,-2.37]]
   },
-  "motions": {"sport":5.4,"turn":4.6,"bed":6.2,"wall":5.5,"exit":5.8,"floor":10.2}
+  "motions": {"dance":5.6,"stool":8.6,"jumps":6.2,"supine":6.0,"blanket":6.0,"sport":5.4,"turn":4.6,"bed":6.2,"wall":5.5,"exit":5.8,"floor":10.2}
 }
