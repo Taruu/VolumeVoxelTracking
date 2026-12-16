@@ -16,7 +16,7 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-The current development checkout already has local dependencies and a configured build. Activate with `source .venv/bin/activate`. The library target is `vvt`. The release preset uses a single OpenCV worker in the replay application. On x86-64, a 9×9 patch uses SSE2 with a scalar edge. Configure with `-DVVT_SCALAR=ON` to disable these intrinsics. No GPU or network is needed for experiments.
+The library target is `vvt`. Replay uses one OpenCV worker and can split the stereo pairs across two tracking workers. On x86-64, the 7×7 and 9×9 patch matchers use SSE2 with safe edge handling. Configure with `-DVVT_SCALAR=ON` to disable these intrinsics. The CPU experiments run offline once the dependencies and any requested motion recordings are available.
 
 ## First run
 
@@ -110,6 +110,15 @@ Hardware capture, live calibration, VR adapters and AI are outside the current s
 
 ## Dual-stereo body benchmark
 
+Start with the [720p30 work notes and verification checklist](docs/fbt-720p30.md) for the latest results and limitations. The [five-tracker mocap benchmark](docs/mocap.md) measures the hip, both knees and both feet using four simulated cameras and recorded CMU motion.
+
+```sh
+python -m sandbox mocap --layouts near-45 corners-90 --workers 0 1 2 \
+  --parallel-decode --strict-budget --out runs/mocap-720p30
+```
+
+The first run downloads five recordings and renders the inputs. The command checks each trial against a 20 ms core P95 budget and verifies that all worker modes return identical tracking results.
+
 After building, run `bash scripts/performance.sh` to fetch the pinned CMU recordings and benchmark grayscale versus color at 18 and 30 fps. This produces the four-camera video in `runs/paired-30/color.mp4`, recorded movement scores, covered and uncovered bed trials, and five-, eight- and eleven-role measurements. See [the benchmark guide](docs/color-tracking.md) for reproduction and limitations.
 
-The core target is 15 ms. At 50 ms tracking is already in the poor range. `--strict-core` enforces the outer P95 limit of 60 ms and maximum of 80 ms. See [the threading and latency tasks](docs/optimization.md).
+The core target is 15 ms. At 50 ms tracking is already in the poor range. The general and paired benchmarks use `--strict-core` for the outer P95 limit of 60 ms and maximum of 80 ms. See [the threading and latency tasks](docs/optimization.md).
