@@ -10,7 +10,8 @@ struct SphereSeed {
 struct SphereSetup {
   std::vector<SphereSeed> nodes;
   std::vector<std::pair<int, int>> links, braces;
-  Vec extentOffset{}; // Calibration center of full subject relative to selected markers.
+  Vec excludeDirection{}; // Optional unit normal, relative to the first marker.
+  Vec extentOffset{};     // Calibration center of full subject relative to selected markers.
 };
 struct SpherePose {
   Vec position, velocity{};

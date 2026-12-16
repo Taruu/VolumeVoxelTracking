@@ -1,5 +1,7 @@
 # Four-camera body tracking and movement latency
 
+This document describes the earlier grayscale baseline at commit `401e895`. For current commands, timing limits and results, use [the color benchmark guide](color-tracking.md).
+
 ## Reproduce the comparison
 
 Build the release targets and activate the virtual environment as described in the README. Run these commands from the repository root. Each rate has a separate output directory. Running a rate again replaces its benchmark outputs.

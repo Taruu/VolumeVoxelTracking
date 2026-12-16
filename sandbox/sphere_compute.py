@@ -22,7 +22,7 @@ def device():
     )
 
 
-def profile(rows, fps):
+def profile(rows, fps, roles=ROLES):
     times = {
         key: np.array([r[key + "_ms"] for r in rows])
         for key in (
@@ -43,7 +43,7 @@ def profile(rows, fps):
         [
             sum(
                 r["spheres"][role]["state"] in ("discovered", "tracking")
-                for role in ROLES
+                for role in roles
             )
             for r in rows
         ]
@@ -51,7 +51,7 @@ def profile(rows, fps):
     latency = {}
     for name, mask in [
         ("any_measured", measured > 0),
-        ("all_measured", measured == len(ROLES)),
+        ("all_measured", measured == len(roles)),
     ]:
         latency[name] = {"frames": int(mask.sum())}
         if mask.any():
@@ -149,6 +149,9 @@ def summarize(root):
                 "frames",
                 "late",
                 "core_pass",
+                "core_target_pct",
+                "core_poor_pct",
+                "core_p95_band",
                 "core_over60",
                 "core_over80",
                 "peak_mib",
@@ -167,6 +170,9 @@ def summarize(root):
                     d["frames"],
                     d["late"],
                     d["core_pass"],
+                    d["core_target_pct"],
+                    d["core_poor_pct"],
+                    d["core_p95_band"],
                     d["core_over60"],
                     d["core_over80"],
                     d["peak_mib"],

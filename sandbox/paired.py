@@ -3,6 +3,7 @@
 import argparse
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from .common import DEFAULT, ROOT, read, save
 from .runner import cache_key, dataset, fingerprint
@@ -27,7 +28,7 @@ VIDEO = {
 
 
 def replay(job):
-    index, root, layout, motion, fps, engine, refresh = job
+    index, root, layout, motion, fps, engine, refresh, focused, binary = job
     sim = simulation(layout, motion, fps)
     data = dataset(CACHE, sim)
     rig = read(data / "input/rig.json")
@@ -40,6 +41,8 @@ def replay(job):
         modes.reverse()
     if layout == "corners-90":
         modes.append("lower")
+    if focused:
+        modes = ["lower"]
     for mode in modes:
         lower = mode == "lower"
         path = root / mode / layout / motion
@@ -49,6 +52,8 @@ def replay(job):
             | SETTINGS["tracking"]
             | dict(use_color=mode != "gray", spheres=calibration(motion, lower))
         )
+        if lower and not focused:
+            setup["spheres"].pop("exclude_direction", None)
         record = dict(
             engine=engine, dataset=cache_key(sim), simulation=sim, config=setup
         )
@@ -67,7 +72,7 @@ def replay(job):
         ):
             save(path / "tracking.json", setup)
             tmp = path / "predictions.partial"
-            args = [BINARY, data / "input", path / "tracking.json", "persistent", tmp]
+            args = [binary, data / "input", path / "tracking.json", "persistent", tmp]
             if export:
                 args.append(cloud.with_suffix(".partial"))
             subprocess.run(args, check=True)
@@ -95,10 +100,10 @@ def replay(job):
     return results, per_role
 
 
-def run(root, fps, workers=1, refresh=False):
+def run(root, fps, workers=1, refresh=False, focused=False, binary=BINARY):
     root.mkdir(exist_ok=True, parents=True)
     CACHE.mkdir(exist_ok=True, parents=True)
-    engine = fingerprint(BINARY)
+    engine = fingerprint(binary)
     manifest = dict(
         engine=engine, cpu=device(), fps=fps, workers=workers, complete=False
     )
@@ -109,14 +114,15 @@ def run(root, fps, workers=1, refresh=False):
         for a, b in pool.map(
             replay,
             [
-                (i, root, layout, motion, fps, engine, refresh)
+                (i, root, layout, motion, fps, engine, refresh, focused, binary)
                 for i, (layout, motion) in enumerate(cases())
+                if not focused or layout == "corners-90"
             ],
         ):
             rows += a
             roles += b
             write_table(root / "performance.csv", rows)
-    if fingerprint(BINARY) != engine:
+    if fingerprint(binary) != engine:
         raise ValueError("Engine changed during benchmark")
     write_table(root / "roles.csv", roles)
     save(root / "manifest.json", manifest | dict(complete=True, results=rows))
@@ -129,7 +135,17 @@ if __name__ == "__main__":
     p.add_argument("--workers", type=int, default=1)
     p.add_argument("--refresh", action="store_true")
     p.add_argument("--strict-core", action="store_true")
+    p.add_argument("--binary", type=Path, default=BINARY)
+    p.add_argument("--focus-only", action="store_true")
     args = p.parse_args()
-    rows = run(ROOT / f"runs/paired-{args.fps}", args.fps, args.workers, args.refresh)
+    name = "focused" if args.focus_only else "paired"
+    rows = run(
+        ROOT / f"runs/{name}-{args.fps}",
+        args.fps,
+        args.workers,
+        args.refresh,
+        args.focus_only,
+        args.binary,
+    )
     if args.strict_core and not all(r["core_pass"] for r in rows):
         raise SystemExit(2)

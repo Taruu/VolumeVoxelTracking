@@ -214,3 +214,22 @@ TEST(Color, RejectConflictingSphereSupport) {
   EXPECT_EQ(body.update(.05, points)[0].state, State::Predicted);
   EXPECT_EQ(body.update(.30, points)[1].state, State::Lost);
 }
+TEST(Spheres, PartialGraphIgnoresUnselectedSurface) {
+  SphereSetup graph{{{"root", {0, 0, 0}, .06}, {"foot", {0, -.5, 0}, .06}}, {{0, 1}}, {}};
+  graph.excludeDirection = {0, 1, 0};
+  graph.extentOffset = {0, .15, 0};
+  FloatingSpheres body(graph);
+  std::vector<VoxelSnapshot> points;
+  for (double y : {0., -.5, .30})
+    for (int k = 0; k < 20; k++) {
+      double a = k * CV_PI / 10;
+      points.push_back({points.size(), 0, {.06 * std::cos(a), y, .06 * std::sin(a)}, 1, 0});
+    }
+  for (int i = 0; i < 20; i++) {
+    auto &poses = body.update(i / 30., points);
+    EXPECT_NEAR(poses[0].position[1], 0, .001);
+    EXPECT_NEAR(poses[1].position[1], -.5, .001);
+  }
+  graph.excludeDirection[2] = NAN;
+  EXPECT_THROW(FloatingSpheres{graph}, std::invalid_argument);
+}

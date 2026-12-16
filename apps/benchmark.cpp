@@ -33,6 +33,10 @@ bool measure(int workers) {
   std::cout << "OpenCV workers=" << workers
             << " empty 720p x4 at 30 Hz, engine only, ms p50=" << durations[49]
             << " p95=" << durations[94] << " max=" << durations.back() << " core_pass=" << ok
+            << " pct_at_target="
+            << std::count_if(durations.begin(), durations.end(), [](double t) { return t <= 15; })
+            << " pct_poor="
+            << std::count_if(durations.begin(), durations.end(), [](double t) { return t >= 50; })
             << " cores=" << cores << "\n";
   return ok;
 }

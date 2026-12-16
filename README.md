@@ -1,6 +1,6 @@
 # VolumeVoxelTracking
 
-A CPU-first, local C++20 library for testing multi-view motion tracking. The Python lab renders camera inputs and scores estimates. The C++ replay executable has no dependency on simulated object descriptions. See [measurements and limitations](docs/feasibility.md).
+A CPU-first, local C++20 library for testing multi-view motion tracking. The Python lab renders camera inputs and scores estimates. The C++ replay executable has no dependency on simulated object descriptions. See [color tracking and measured motion](docs/color-tracking.md), [optimization tasks](docs/optimization.md) and the [earlier feasibility study](docs/feasibility.md).
 
 ## Build on Linux
 
@@ -88,7 +88,7 @@ Run with `python -m sandbox run --config my.json --out runs/custom --video`. To 
 
 ## Core boundary
 
-Include [vvt/tracker.hpp](core/include/vvt/tracker.hpp). Construct a `TrackingEngine` with calibrated `CameraRig` and `TrackingConfig`, then call `process(FrameSet)` in strictly increasing nominal time order. Supply one or two rectified pairs in left/right order. Each image is a borrowed grayscale 8-bit matrix with a per-camera exposure time. An empty matrix means a dropped frame. The first `background` sets must sample the empty room. Call `reset()` before another sequence. Call `snapshot()` after processing for diagnostic voxel IDs, group IDs, positions, ages and confidence.
+Include [vvt/tracker.hpp](core/include/vvt/tracker.hpp). Construct a `TrackingEngine` with calibrated `CameraRig` and `TrackingConfig`, then call `process(FrameSet)` in strictly increasing nominal time order. Supply one or two rectified pairs in left/right order. Each image has a borrowed 8-bit grayscale matrix and exposure time. Optionally supply an aligned 8-bit three-channel BGR matrix for color association. An empty matrix means a dropped frame. The first `background` sets must sample the empty room. Call `reset()` before another sequence. Call `snapshot()` after processing for diagnostic voxel IDs, group IDs, positions, ages and confidence.
 
 World coordinates are right-handed with +Y up, camera axes right/down/forward, units metres and seconds. C++ orientations are rotation matrices relative to acquisition. The replay format uses XYZW quaternions. Read orientation only when `rotationValid` is set. Angular velocity is in radians per second. Predictions coast for a configurable interval, then become lost. A lost hypothesis remains eligible for reassociation for another second.
 
@@ -104,10 +104,12 @@ World coordinates are right-handed with +Y up, camera axes right/down/forward, u
 
 The first five methods are position controls. Their IDs are per-frame indices and they do not estimate orientation. Persistent and hybrid modes estimate velocity and relative rotation using spatial association, an alpha-beta filter, Kabsch alignment, optional ICP and local reference correction.
 
-The replay executable accepts `build/release/replay INPUT TRACKING.json MODE OUTPUT.jsonl [VOXELS.jsonl]`. Each dataset has a public `input` folder with FFV1 grayscale AVI files and `rig.json`. Its sibling `truth` folder contains true camera settings, per-frame and per-exposure object states, instance masks and optional optical depth maps. The Python evaluator is the only consumer of object labels. Rendering, scoring, snapshot export and report writing are outside measured update times.
+The replay executable accepts `build/release/replay INPUT TRACKING.json MODE OUTPUT.jsonl [VOXELS.jsonl]`. Each dataset has a public `input` folder with FFV1 grayscale or BGRA AVI files and `rig.json`. Its sibling `truth` folder contains true camera settings, per-frame and per-exposure object states, instance masks and optional optical depth maps. The Python evaluator is the only consumer of object labels. Rendering, scoring, snapshot export and report writing are outside measured update times.
 
 Hardware capture, live calibration, VR adapters and AI are outside the current scope.
 
 ## Dual-stereo body benchmark
 
-See [body tracking and movement latency](docs/spheres.md) for the 18 and 30 fps runs, four-camera video with connected trackers, performance tables, and motion-to-output measurements.
+After building, run `bash scripts/performance.sh` to fetch the pinned CMU recordings and benchmark grayscale versus color at 18 and 30 fps. This produces the four-camera video in `runs/paired-30/color.mp4`, recorded movement scores, covered and uncovered bed trials, and five-, eight- and eleven-role measurements. See [the benchmark guide](docs/color-tracking.md) for reproduction and limitations.
+
+The core target is 15 ms. At 50 ms tracking is already in the poor range. `--strict-core` enforces the outer P95 limit of 60 ms and maximum of 80 ms. See [the threading and latency tasks](docs/optimization.md).

@@ -10,6 +10,11 @@ Vec limited(Vec v, double limit) {
 }
 } // namespace
 FloatingSpheres::FloatingSpheres(SphereSetup calibration) : setup(std::move(calibration)) {
+  if (!std::isfinite(cv::norm(setup.excludeDirection)) ||
+      !std::isfinite(cv::norm(setup.extentOffset)))
+    throw std::invalid_argument("Invalid calibration extent");
+  if (cv::norm(setup.excludeDirection) > 0)
+    setup.excludeDirection /= cv::norm(setup.excludeDirection);
   if (setup.links.empty())
     throw std::invalid_argument("Calibration requires links");
   for (auto &seed : setup.nodes) {
@@ -75,6 +80,19 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
   lastCloud = time;
   for (size_t i = 0; i < n; i++)
     p[i] = poses[i].position + limited(poses[i].velocity * dt, .19);
+  // For a partial selection, avoid fitting the missing half of the subject
+  // to the boundary marker. The plane follows its predicted position.
+  const bool partial = setup.excludeDirection.dot(setup.excludeDirection) > .5;
+  if (partial) {
+    size_t kept = 0;
+    for (size_t j = 0; j < cloud.size(); j++) {
+      if ((cloud[j] - p.front()).dot(setup.excludeDirection) > .62 * setup.nodes.front().radius)
+        continue;
+      colors[kept] = colors[j];
+      cloud[kept++] = cloud[j];
+    }
+    cloud.resize(kept);
+  }
   struct Segment {
     int a, b;
     Vec axis;
@@ -92,7 +110,7 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
     }
     for (size_t idx = 0; idx < cloud.size(); idx++) {
       Vec obs = cloud[idx];
-      double best = .44 * .44, u = 0;
+      double best = partial ? .21 * .21 : .44 * .44, u = 0;
       Vec diff{};
       int a = -1, b = -1;
       for (auto &s : segments) {

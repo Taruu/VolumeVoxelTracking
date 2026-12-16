@@ -47,6 +47,7 @@ def calibration(motion, lower=False):
         nodes=nodes,
         links=[[0, 1], [0, 2], [1, 3], [2, 4]],
         braces=[],
+        exclude_direction=[0, 0, -1] if motion in ("supine", "blanket") else [0, 1, 0],
         extent_offset=(midpoint(graph["nodes"]) - midpoint(nodes)).tolist(),
     )
 

@@ -104,6 +104,8 @@ int main(int argc, char **argv) try {
   SphereSetup calibration;
   if (settings.contains("spheres")) {
     auto &g = settings.at("spheres");
+    if (g.contains("exclude_direction"))
+      calibration.excludeDirection = vec(g.at("exclude_direction"));
     if (g.contains("extent_offset"))
       calibration.extentOffset = vec(g.at("extent_offset"));
     for (auto &node : g.at("nodes"))

@@ -1,5 +1,7 @@
 # Synthetic feasibility report
 
+This document describes the earlier grayscale baseline at commit `401e895`. For current commands, timing limits and results, use [the color benchmark guide](color-tracking.md).
+
 **Decision for the next iteration** — Continue synthetic development before buying hardware. Persistent voxel groups tracked simple textured objects within the position and total latency budgets. Orientation drift, occlusion recovery and grouping failures still limit use for body tracking. The synthetic measurements do not establish physical camera performance.
 
 ## Reproduction

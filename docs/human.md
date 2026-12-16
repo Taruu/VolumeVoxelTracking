@@ -1,5 +1,7 @@
 # Articulated motion with two stereo pairs
 
+This document describes the earlier grayscale baseline at commit `401e895`. For current commands, timing limits and results, use [the color benchmark guide](color-tracking.md).
+
 Run the following commands in the configured project environment.
 
 ```sh
