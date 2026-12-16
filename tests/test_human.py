@@ -11,6 +11,7 @@ import numpy as np
 from sandbox.common import ROOT, read, save
 from sandbox.evaluation import predictions
 from sandbox.human import NAMES, SIZES, skeleton
+from sandbox.optimization import signal
 from sandbox.renderer import generate
 from sandbox.suites import expand
 from sandbox.surface import coverage
@@ -64,6 +65,23 @@ class HumanTests(unittest.TestCase):
             )
             rows = predictions(root / "pred.jsonl")
             self.assertTrue(all(min(r["pair_observations"]) > 0 for r in rows[4:]))
+            save(
+                root / "tracking.json",
+                jobs[0]["tracking"] | dict(parallel_decode=True, workers=2),
+            )
+            subprocess.run(
+                [
+                    os.environ.get("VVT_REPLAY", ROOT / "build/release/replay"),
+                    root / "input",
+                    root / "tracking.json",
+                    "persistent",
+                    root / "parallel.jsonl",
+                ],
+                check=True,
+            )
+            parallel = predictions(root / "parallel.jsonl")
+            self.assertEqual(list(map(signal, rows)), list(map(signal, parallel)))
+            self.assertTrue(all(r["pair_workers"] == 2 for r in parallel))
             (root / "hidden").rename(root / "truth")
             m, details = coverage(root, root / "cloud.jsonl")
             self.assertEqual(len(details["parts"]), 17)

@@ -32,7 +32,7 @@ def settings_at(fps):
     return SETTINGS | {"simulation": SETTINGS["simulation"] | {"fps": fps}}
 
 
-def simulation(layout, motion, fps=SETTINGS["simulation"]["fps"]):
+def simulation(layout, motion, fps=SETTINGS["simulation"]["fps"], *, seconds=None):
     rigs = [dict(origin=p, target=[0, 0.92, 0]) for p in SETTINGS["layouts"][layout]]
     return (
         DEFAULT["simulation"]
@@ -42,7 +42,7 @@ def simulation(layout, motion, fps=SETTINGS["simulation"]["fps"]):
             rgb=True,
             rigs=rigs,
             scene="human_lab_" + motion,
-            seconds=SETTINGS["motions"][motion],
+            seconds=SETTINGS["motions"][motion] if seconds is None else seconds,
             shape="sphere",
             count=len(NAMES),
         )

@@ -7,8 +7,11 @@ from .suites import SUITES
 
 
 def main():
+    from .mocap_bench import arguments
+
     parser = argparse.ArgumentParser(description="VolumeVoxelTracking experiments")
     sub = parser.add_subparsers(required=True)
+    arguments(sub.add_parser("mocap", help="Five lower-body trackers on CMU motion at 720p30"))
     p = sub.add_parser("run")
     p.add_argument("--suite", choices=SUITES, default="smoke")
     p.add_argument("--config", type=Path)

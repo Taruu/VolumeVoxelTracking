@@ -4,6 +4,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <nlohmann/json.hpp>
 #include <opencv2/calib3d.hpp>
@@ -100,6 +101,8 @@ int main(int argc, char **argv) try {
   }
   auto settings = read(argv[2]);
   bool useColor = settings.value("use_color", true);
+  const bool parallelDecode = settings.value("parallel_decode", false);
+  const auto &timings = meta.at("timing");
   TrackingEngine engine(rig, config(settings, argv[3]));
   std::unique_ptr<FloatingSpheres> spheres;
   SphereSetup calibration;
@@ -133,8 +136,8 @@ int main(int argc, char **argv) try {
     frames.time = i / fps;
     auto cpu = std::clock();
     auto start = Clock::now();
-    for (size_t j = 0; j < streams.size(); j++) {
-      auto &timing = meta.at("timing").at(j).at(i);
+    auto decodeView = [&](size_t j) {
+      const auto &timing = timings.at(j).at(i);
       auto &f = frames.frames[j];
       f.exposure = timing.at("t");
       if (!streams[j].read(decoded[j], useColor ? &f.bgr : nullptr) ||
@@ -146,6 +149,20 @@ int main(int argc, char **argv) try {
         f.gray.release();
         f.bgr.release();
       }
+    };
+    if (parallelDecode) {
+      // Each camera has an independent FFV1 decoder. Join this entire set
+      // before tracking, including on an exception from any camera.
+      std::vector<std::future<void>> pending;
+      pending.reserve(streams.size() - 1);
+      for (size_t j = 1; j < streams.size(); ++j)
+        pending.push_back(std::async(std::launch::async, decodeView, j));
+      decodeView(0);
+      for (auto &view : pending)
+        view.get();
+    } else {
+      for (size_t j = 0; j < streams.size(); ++j)
+        decodeView(j);
     }
     double decode = elapsed(start);
     auto algorithmStart = Clock::now();

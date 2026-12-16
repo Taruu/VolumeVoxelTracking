@@ -1,5 +1,7 @@
 # Full-body tracking performance tasks
 
+See the [720p30 five-tracker mocap benchmark](mocap.md) for measured precision, per-motion results and multi-core timing on the target four-camera setup.
+
 ## Acceptance criteria
 
 Aim for **15 ms or less**, with **20 ms as the P95 budget** from decoded images to available tracking positions. Treat **50 ms or more as poor** for real-time full-body tracking. Track P95 and the percentage of frames in both ranges. Keep P95 ≤ 60 ms and worst ≤ 80 ms as separate outer limits. A pass at those limits alone does not establish a good VR experience.
@@ -46,7 +48,7 @@ python -m sandbox.optimization --legacy runs/perf-v2 --out runs/optimization/str
 
 ## Remaining work
 
-1. **Control queue age.** Compare serial decode against decoding the four cameras concurrently. Test a bounded queue of synchronized sets with a latest-complete-set policy. Log skipped sets, camera skew and age at output. Keep the lossless serial queue as the latency baseline.
+1. **Control queue age.** Validate the mocap queue model with a live bounded queue. Log skipped sets, camera skew and age at output. Measure how skipped updates affect tracking precision.
 2. **Reduce allocation cost.** Evaluate a snapshot view for the solver. Profile the noisy scene and close-range quilt separately. Keep deterministic IDs and verify fresh versus stale observations.
 3. **Reduce motion lag.** Compare bounded prediction against the current fit on turning jumps, pirouettes, landing and reversals. Score overshoot and wrong-side swaps alongside timing. Reject unsupported predictions when a marker disappears behind a blanket or leaves all views.
 4. **Expand real motion coverage.** Keep the head and both hands in the eleven-role score. Compare the focused five-node graph with the same five roles extracted from the full model on identical layouts. Add more performers, natural walking, floor transfers, seated motion and actual covered movements. Reserve held-out subjects for the final comparison.

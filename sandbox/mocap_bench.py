@@ -1,0 +1,361 @@
+"""Five lower-body trackers on CMU recordings, two stereo pairs at 720p30."""
+
+import argparse
+import os
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+from . import mocap
+from .common import DEFAULT, ROOT, read, save
+from .evaluation import predictions
+from .kinematics import audit
+from .optimization import signal, stats
+from .runner import dataset, fingerprint
+from .sphere_bench import LOWER, analyze, calibration, percentile, write_table
+from .sphere_cases import CACHE, SETTINGS
+from .sphere_cases import simulation as paired
+from .sphere_compute import device
+
+FPS = 30
+EXTRA = {
+    "kick": (
+        "10_03__soccer-kick-ball__120fps.bvh",
+        "b92bab9fa36b316914ab89479c94a7bd02b8820cb33207150f11923fe1bc6726",
+    ),
+    "jogstop": (
+        "104_10__jogstop__120fps.bvh",
+        "931a1feb4d371b82d529872795c79071d5ef463914f723f8672d30fa2bd5451c",
+    ),
+}
+OFFSETS = {"kick": 0.9, "jogstop": 1.0}
+DURATIONS = {k: SETTINGS["motions"][k] for k in ("dance", "stool", "jumps")} | {
+    "kick": 2.5,
+    "jogstop": 2.1,
+}
+
+
+def simulation(layout, motion):
+    c = paired(layout, motion, FPS, seconds=DURATIONS[motion])
+    if motion in EXTRA:
+        # Keep the optional source and window in the cache identity.
+        c.update(bvh_sha256=EXTRA[motion][1], start_s=OFFSETS[motion])
+    return c | dict(width=1280, height=720)
+
+
+def prepare(layout, motion):
+    sim = simulation(layout, motion)
+    check = audit(motion, sim["seconds"], FPS)
+    if not check["passed"] or check["source"] != "CMU":
+        raise ValueError(f"Invalid source trajectory {check}")
+    data = dataset(CACHE, sim)
+    rig = read(data / "input/rig.json")
+    if (rig["width"], rig["height"], rig["fps"], len(rig["cameras"])) != (
+        1280,
+        720,
+        FPS,
+        4,
+    ) or rig["frames"] != round(FPS * sim["seconds"]):
+        raise ValueError("Unexpected mocap rig")
+    stamps = np.arange(rig["frames"]) / FPS
+    if len(rig["timing"]) != 4 or any(
+        len(view) != len(stamps)
+        or any(
+            not item["present"] or abs(item["t"] - t) > 1.0e-6
+            for item, t in zip(view, stamps)
+        )
+        for view in rig["timing"]
+    ):
+        raise ValueError("Unsynchronized views")
+    filename, digest = mocap.CLIPS[motion]
+    return data, dict(
+        dataset=data.name,
+        source_file=filename,
+        sha256=digest,
+        start_s=mocap.START[motion],
+        source_fps=mocap.recording(motion)[0],
+        simulation=sim,
+        kinematics=check,
+    )
+
+
+def samples(rows, frames, motion, layout):
+    """Report only fresh measurements. Consecutive residual changes measure jitter during motion."""
+    previous = {}
+    for frame in frames:
+        index = frame["frame"]
+        row = rows[index]
+        if set(row["spheres"]) != set(LOWER):
+            raise ValueError("Expected exactly five spheres")
+        for role, ref, error in zip(
+            LOWER, frame["reference"], frame["error_cm"], strict=True
+        ):
+            sphere = row["spheres"][role]
+            current = (
+                np.asarray(sphere["position"]) - ref if error is not None else None
+            )
+            prior = previous.get(role)
+            change = None
+            if prior is not None and current is not None and prior[0] + 1 == index:
+                change = 100 * np.linalg.norm(current - prior[1])
+            previous[role] = None if current is None else (index, current)
+            yield dict(
+                layout=layout,
+                motion=motion,
+                frame=index,
+                t=row["t"],
+                role=role,
+                state=sphere["state"],
+                error_cm=error,
+                step_error_cm=change,
+            )
+
+
+def precision(entries):
+    errors = np.array([v["error_cm"] for v in entries if v["error_cm"] is not None])
+    steps = [v["step_error_cm"] for v in entries if v["step_error_cm"] is not None]
+    count = len(entries)
+    return dict(
+        samples=count,
+        measured_pct=100 * len(errors) / count,
+        predicted_pct=100 * sum(v["state"] == "predicted" for v in entries) / count,
+        lost_pct=100 * sum(v["state"] == "lost" for v in entries) / count,
+        within5_pct=100 * int(np.sum(errors <= 5)) / count,
+        within10_pct=100 * int(np.sum(errors <= 10)) / count,
+        median_cm=percentile(errors),
+        p95_cm=percentile(errors, 95),
+        step_rms_cm=float(np.sqrt(np.mean(np.square(steps)))) if steps else None,
+    )
+
+
+def timing(rows):
+    live = [r | dict(fps=FPS) for r in rows if r["t"] >= 0.4]
+    summary = stats(live)
+    summary.update(
+        total_p50_ms=percentile([r["total_ms"] for r in live]),
+        total_max_ms=max(r["total_ms"] for r in live),
+        late_pct=100 * summary["late"] / len(live),
+        core_late_pct=100
+        * sum(r["algorithm_ms"] > 1000 / FPS for r in live)
+        / len(live),
+    )
+    return summary
+
+
+def queue_model(rows, service, latest):
+    """Model age on fixed service traces. No predictions are recomputed after skips."""
+    ready = np.array([r["t"] * 1000 for r in rows])
+    free = 0.0
+    ages = []
+    i = 0
+    while i < len(rows):
+        start = max(free, ready[i])
+        if latest:
+            i = int(np.searchsorted(ready, start, side="right") - 1)
+        free = start + rows[i][service]
+        if rows[i]["t"] >= 0.4:
+            ages.append(free - ready[i])
+        i += 1
+    return dict(
+        service=service,
+        policy="latest" if latest else "fifo",
+        delivered=len(ages),
+        skipped=sum(r["t"] >= 0.4 for r in rows) - len(ages),
+        age_p50_ms=percentile(ages),
+        age_p95_ms=percentile(ages, 95),
+        age_max_ms=max(ages, default=None),
+    )
+
+
+def run(args):
+    for selected in (args.layouts, args.motions, args.workers):
+        if len(set(selected)) != len(selected):
+            raise ValueError("Duplicate benchmark selection")
+    # The optional clips are local to this command. Other benchmark suites keep
+    # their original three recordings and have no extra download requirement.
+    mocap.CLIPS.update(EXTRA)
+    mocap.START.update(OFFSETS)
+    mocap.fetch()
+    root = args.out
+    root.mkdir(exist_ok=True, parents=True)
+    metadata = dict(
+        complete=False,
+        cpu=device(),
+        cpus=sorted(os.sched_getaffinity(0)),
+        binary=fingerprint(args.binary),
+        revision=mocap.REV,
+        roles=LOWER,
+        workers=args.workers,
+        parallel_decode=args.parallel_decode,
+        inputs={},
+    )
+    save(root / "manifest.json", metadata)
+    # Finish rendering before timing any replay.
+    jobs = []
+    for layout in args.layouts:
+        for motion in args.motions:
+            data, record = prepare(layout, motion)
+            metadata["inputs"][layout + "/" + motion] = record
+            jobs.append((layout, motion, data))
+    save(root / "manifest.json", metadata)
+    cases = []
+    measurements = []
+    pooled = []
+    queues = []
+    for layout, motion, data in jobs:
+        path = root / layout / motion
+        path.mkdir(parents=True, exist_ok=True)
+        tracking = (
+            DEFAULT["tracking"]
+            | SETTINGS["tracking"]
+            | dict(
+                use_color=True,
+                spheres=calibration(motion, True),
+                parallel_decode=args.parallel_decode,
+            )
+        )
+        baseline = None
+        for workers in args.workers:
+            work = path / str(workers)
+            work.mkdir(exist_ok=True)
+            save(work / "tracking.json", tracking | dict(workers=workers))
+            prediction = work / "predictions.jsonl"
+            subprocess.run(
+                [
+                    args.binary,
+                    data / "input",
+                    work / "tracking.json",
+                    "persistent",
+                    prediction,
+                ],
+                check=True,
+            )
+            rows = predictions(prediction)
+            current = [signal(r) for r in rows]
+            if baseline is None:
+                baseline = current
+                result, _ = analyze(data, work, layout, motion, FPS, LOWER)
+                frames = read(work / "evaluation.json")["frames"]
+                entries = list(samples(rows, frames, motion, layout))
+                measurements.extend(entries)
+                quality = precision(entries) | {
+                    k: result[k]
+                    for k in (
+                        "all_within10_pct",
+                        "swapped_pair_frames",
+                        "both_pairs",
+                        "one_pair",
+                        "no_pair",
+                    )
+                }
+            elif current != baseline:
+                raise ValueError(f"Worker count changed results for {layout}/{motion}")
+            score = timing(rows)
+            for service in ("algorithm_ms", "total_ms"):
+                for latest in (False, True):
+                    queues.append(
+                        dict(
+                            layout=layout,
+                            motion=motion,
+                            workers=workers,
+                            **queue_model(rows, service, latest),
+                        )
+                    )
+            cases.append(
+                dict(layout=layout, motion=motion, workers=workers, **quality, **score)
+            )
+            print(
+                f"{layout}/{motion} workers={workers} core P95 {score['core_p95_ms']:.2f} ms, within 10 cm {quality['within10_pct']:.1f}%",
+                flush=True,
+            )
+            pooled.extend(
+                dict(
+                    workers=workers,
+                    **{
+                        k: v
+                        for k, v in r.items()
+                        if k.endswith("_ms") or k in ("t", "pair_workers")
+                    },
+                )
+                for r in rows
+            )
+            write_table(root / "cases.csv", cases)
+    if metadata["binary"] != fingerprint(args.binary):
+        raise ValueError("Engine changed during benchmark")
+    roles = [
+        dict(role=role, **precision([s for s in measurements if s["role"] == role]))
+        for role in LOWER
+    ]
+    write_table(root / "roles.csv", roles)
+    write_table(root / "queues.csv", queues)
+    write_table(root / "samples.csv", measurements)
+    by_worker = [
+        dict(
+            workers=w,
+            trials_over20=sum(
+                not r["core_in_budget"] for r in cases if r["workers"] == w
+            ),
+            **timing([r for r in pooled if r["workers"] == w]),
+        )
+        for w in args.workers
+    ]
+    write_table(root / "timing.csv", by_worker)
+    chosen = [r for r in cases if r["workers"] == args.workers[0]]
+    summary = precision(measurements) | dict(
+        all_within10_pct=float(
+            np.average(
+                [r["all_within10_pct"] for r in chosen],
+                weights=[r["frames"] for r in chosen],
+            )
+        ),
+        swapped_pair_frames=sum(r["swapped_pair_frames"] for r in chosen),
+    )
+    save(
+        root / "manifest.json",
+        metadata
+        | dict(
+            complete=True,
+            precision=summary,
+            timing=by_worker,
+            worker_comparison=len(args.workers) > 1,
+        ),
+    )
+    if args.strict_budget and any(r["trials_over20"] for r in by_worker):
+        raise SystemExit(2)
+
+
+def arguments(parser):
+    parser.add_argument("--out", type=Path, default=ROOT / "runs/mocap-bench")
+    parser.add_argument("--binary", type=Path, default=ROOT / "build/release/replay")
+    parser.add_argument(
+        "--parallel-decode",
+        action="store_true",
+        help="Decode all four FFV1 files concurrently before each update",
+    )
+    parser.add_argument(
+        "--motions", nargs="+", choices=list(DURATIONS), default=list(DURATIONS)
+    )
+    parser.add_argument(
+        "--layouts", nargs="+", choices=list(SETTINGS["layouts"]), default=["near-45"]
+    )
+    parser.add_argument(
+        "--workers",
+        nargs="+",
+        type=int,
+        choices=[0, 1, 2],
+        default=[0],
+        help="0 automatic, 1 serial, 2 split pairs",
+    )
+    parser.add_argument(
+        "--strict-budget",
+        action="store_true",
+        help="Exit 2 for any core P95 above 20 ms",
+    )
+    parser.set_defaults(func=run)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    arguments(parser)
+    run(parser.parse_args())
