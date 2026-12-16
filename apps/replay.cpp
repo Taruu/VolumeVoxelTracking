@@ -215,6 +215,7 @@ int main(int argc, char **argv) try {
         row["fit"] = {{"fresh", fit.fresh},
                       {"kept", fit.kept},
                       {"reset", fit.reset},
+                      {"seed", fit.seed},
                       {"attempted", fit.attempted}};
       static const char *names[] = {"discovered", "tracking", "predicted", "lost"};
       for (size_t k = 0; k < anchors->size(); k++) {
@@ -226,6 +227,8 @@ int main(int argc, char **argv) try {
                                                      {"support", a.support}};
         if (logFit) {
           auto &node = row["spheres"][calibration.nodes[k].name];
+          node["start"] = fit.start.empty() ? json(nullptr) : array(fit.start[k]);
+          node["support_ids"] = fit.supportIDs[k];
           node["weight"] = fit.weight[k];
           node["residual_m"] = fit.weight[k] > 0 ? json(fit.residual[k]) : json(nullptr);
         }

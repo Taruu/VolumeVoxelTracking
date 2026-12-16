@@ -2,6 +2,8 @@
 
 The [pinned EntVista CMU release](https://huggingface.co/datasets/EntVista/metrixel-cmu-mocap-clean/tree/6fb1a0e673f023f44684fd53aeb695e492aa36d5) contains 96 BVH recordings. This benchmark uses all 96 plus 26 controlled trials. The four simulated cameras feed the same C++ tracker as the [five-motion benchmark](mocap.md). Only the simulator and scorer see joint references.
 
+For the next engine changes, see the [worst-case tracking handoff](tracking-handoff.md) for failing frames, focused replays and regression checks.
+
 ## Reproduce the demo
 
 From the repository root, activate the Python environment described in the README. Use a fresh output directory for each engine build.

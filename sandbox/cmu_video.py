@@ -224,6 +224,11 @@ def assemble(root, folder, manifest, cases):
         frame += 9 * FPS
     encode(folder / "results.mp4", chain.from_iterable(cards))
     lines.append("file 'results.mp4'")
+    concatenate(root, folder, lines, chapters, frame)
+
+
+def concatenate(root, folder, lines, chapters, frame):
+    """Mux existing 30 Hz segments, preserving frame-aligned chapter markers."""
     (folder / "sequence.txt").write_text("\n".join(lines) + "\n")
     marks = [";FFMETADATA1"]
     for i, item in enumerate(chapters):

@@ -4,7 +4,9 @@ See the [720p30 five-tracker mocap benchmark](mocap.md) for measured precision, 
 
 ## Acceptance criteria
 
-Aim for **15 ms or less**, with **20 ms as the P95 budget** from decoded images to available tracking positions. Treat **50 ms or more as poor** for real-time full-body tracking. Track P95 and the percentage of frames in both ranges. Keep P95 ≤ 60 ms and worst ≤ 80 ms as separate outer limits. A pass at those limits alone does not establish a good VR experience.
+For four-camera FBT at 30 Hz, aim for 10 ms and check **P95 ≤ 15 ms including decode** per trial. The live **20 ms P95** goal runs from the earliest mid-exposure in a set through publishing the virtual trackers. See the [timing plan and hardware checks](fbt-720p30.md).
+
+Keep the historical core-only checks for regression comparisons. They measure decoded images through tracker positions, with a 15 ms goal, 20 ms P95 budget and 50 ms poor threshold. The separate outer limits are P95 ≤ 60 ms and worst ≤ 80 ms.
 
 Test movement latency separately. Measure simulated movement to a new voxel observation, then to the corresponding sphere update. Include queue age, missed movements, early responses, and the total delay with and without decode. On hardware, add exposure, transfer, synchronization and VR output times.
 

@@ -1,6 +1,8 @@
 # Five-tracker mocap benchmark
 
-The `mocap` command measures **hip, left and right knees, and left and right feet** using a five-node solver. Four 1280 × 720 color images form two rectified stereo pairs per 30 Hz update. Each pair has a 20 cm baseline. The entire camera set shares a 33.33 ms frame interval.
+The `mocap` command measures **hip, left and right knees, and left and right feet** using a five-node solver. Four color images form two rectified stereo pairs per 30 Hz update. Each pair has a 20 cm baseline. The entire camera set shares a 33.33 ms frame interval.
+
+Choose `--resolution 480p` for 640 × 480 or `--resolution 720p` for the original 1280 × 720 default. Both use the same horizontal field of view, so 480p includes more vertical coverage. Use separate directories and compare accuracy and timing side by side. The `--before` check intentionally requires identical inputs.
 
 ## Reproduce the comparison
 
@@ -98,8 +100,10 @@ A separate near-layout comparison on the same recordings used automatic tracking
 ## Reading the outputs
 
 - `manifest.json` records the release binary hash, CPU affinity, dataset revision, checksums, trajectory audits and pooled results.
-- `cases.csv` contains per-recording and layout results. `timing.csv` pools individual frame times by worker mode. The strict check uses **each trial's** core P95 ≤ 20 ms. The aspirational target is 15 ms or faster.
+- `cases.csv` contains per-recording and layout results. `timing.csv` pools individual frame times by worker mode. Both strict checks use **each trial's** P95, so a slow motion cannot hide in a pooled result.
+- `--strict-processing` checks `total_p95_ms` ≤ 15 ms including file decode. The shares at or below 10 and 15 ms are `processing_goal_pct` and `processing_budget_pct`. See `processing_in_budget` for each trial and `trials_over_processing_budget` for the failure count. The separate `--strict-budget` check still tests core P95 ≤ 20 ms. Either requested check exits with code 2 on failure.
+- The manifest records [the timing targets](fbt-720p30.md). Measured `capture_to_output_p95_ms` remains null because replay has no physical exposure or publication timestamps.
 - `roles.csv` and `samples.csv` contain per-role summaries and individual errors. The first worker mode has the full `evaluation.json` with reference positions. Each mode saves its own tracking configuration and predictions.
-- `queues.csv` models a serial FIFO and a consumer taking the newest complete set whenever it becomes free. It estimates age and skipped sets using the recorded service times. It does not rerun tracking after skips. All simulated views have zero exposure skew.
+- `queues.csv` models a serial FIFO and a consumer taking the newest complete set whenever it becomes free. Age runs from the nominal sample to simulated completion. `onset_to_output_mean_ms` assumes uniformly timed movement and immediate response on the first processed sample after movement. A gap of duration D contributes D/2 of mean sampling wait plus the age of its delivered set, weighted by D. Skips extend the gap. This model reuses recorded service times without rerunning tracking after skips. All simulated views have zero exposure skew.
 
 Core time covers filtering, stereo, voxel clustering, persistent association and the five-sphere fit. Replay time adds file decode. The timing excludes rendering, telemetry export and scoring. These results measure processing on synthetic views of recorded movement. Physical exposure, USB delivery, driver buffering, motion onset to fitted response and VR output require separate measurement.

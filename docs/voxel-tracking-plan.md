@@ -1,6 +1,8 @@
 # Voxel volume and motion benchmark plan
 
-This is the next priority after [recovery from sustained loss](tracking-recovery.md). Establish the quality of the voxel map and the motion of its persistent IDs before tuning any more body fits. Keep the existing CMU and five-point baselines intact.
+**First run complete.** The [benchmark guide and measured results](voxel-benchmark.md) cover the 107 trials. The [agent notes](voxel-issues.md) identify replay frames for ID loss, object switches, visibility and slow updates. Start with the kicked ball and seated turn before changing the body solver.
+
+**Next step.** The [virtual body tracking notes](virtual-body-tracking.md) connect the voxel results to the five-point solver. The stationary chair already disrupts acquisition on frame 12. Check the initial hip estimate as well as ID loss during motion.
 
 ## One end-to-end run
 
@@ -14,4 +16,4 @@ This is the next priority after [recovery from sustained loss](tracking-recovery
 
 Test the scorer on known motion, missing and stale voxels, ID changes, and distractors. Check the seated pivot and the prop trajectories. Verify that every scored snapshot belongs to the video frame it describes. Run the release tests and the complete benchmark on the saved CPU allocation. Check the final movie against its chapter index and review the largest quality and timing failures. This first run establishes a baseline, so retain poor trials and keep solver changes separate.
 
-Resume non-standing acquisition, chair separation and left/right identity experiments after this benchmark can distinguish their upstream voxel failures from fitting errors.
+Keep the [recovery baseline](tracking-recovery.md) and voxel-only scores intact when comparing acquisition, chair separation and left/right identity changes.

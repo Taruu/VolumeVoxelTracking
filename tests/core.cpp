@@ -242,6 +242,68 @@ TEST(Spheres, TranslationOcclusionAndReentry) {
   graph.links[0].second = 2;
   EXPECT_THROW(FloatingSpheres{graph}, std::invalid_argument);
 }
+namespace {
+class PartialAcquisition : public ::testing::Test {
+protected:
+  SphereSetup graph{{{"root", {0, .8, 0}, .06},
+                     {"left", {-.14, .4, 0}, .06},
+                     {"right", {.14, .4, 0}, .06},
+                     {"left_foot", {-.14, 0, 0}, .06},
+                     {"right_foot", {.14, 0, 0}, .06}},
+                    {{0, 1}, {0, 2}, {1, 3}, {2, 4}},
+                    {}, {0, 1, 0}, {0, .35, 0}};
+  std::vector<VoxelSnapshot> points;
+  void ring(Vec center, uint64_t group = 1) {
+    for (int k = 0; k < 24; ++k) {
+      double angle = 2 * CV_PI * k / 24;
+      Vec offset(.06 * std::cos(angle), 0, .06 * std::sin(angle));
+      points.push_back({points.size(), group, center + offset, 1, 0});
+    }
+  }
+  void subject(bool occluded = false) {
+    for (size_t i = 0; i < graph.nodes.size() - size_t(occluded); ++i)
+      ring(graph.nodes[i].center);
+    ring({0, 1.5, 0});
+  }
+  void check(const char *source, size_t visible = 5) {
+    FloatingSpheres body(graph);
+    SphereDiagnostics fit;
+    auto &poses = body.update(0, points, &fit);
+    EXPECT_STREQ(fit.seed, source);
+    for (size_t i = 0; i < poses.size(); ++i) {
+      EXPECT_EQ(fit.supportIDs[i].size(), size_t(poses[i].support));
+      if (i < visible) {
+        EXPECT_EQ(poses[i].state, State::Discovered);
+        EXPECT_LT(cv::norm(poses[i].position - graph.nodes[i].center), .03);
+      } else {
+        EXPECT_EQ(poses[i].state, State::Lost);
+      }
+    }
+  }
+};
+} // namespace
+TEST_F(PartialAcquisition, DistantBall) {
+  subject();
+  ring({2, .1, 0}, 2);
+  check("group");
+}
+TEST_F(PartialAcquisition, ChairInSameGroup) {
+  subject();
+  for (int j = 1; j <= 7; ++j)
+    ring({0, .4, -.1 * j});
+  ring({0, .85, -.7});
+  check("subset");
+}
+TEST_F(PartialAcquisition, OccludedFootWithDistantBall) {
+  subject(true);
+  ring({2, .1, 0}, 2);
+  check("group", 4);
+}
+TEST_F(PartialAcquisition, ClutterAloneCannotAcquireGraph) {
+  ring({-1, .1, 0}, 1);
+  ring({1, .1, 0}, 2);
+  check("extent", 0);
+}
 TEST(Spheres, PersistentLossWithFreshCloud) {
   SphereSetup graph{{{"root", {0, .8, 0}, .06},
                      {"left", {-.14, .4, 0}, .06},
@@ -265,6 +327,13 @@ TEST(Spheres, PersistentLossWithFreshCloud) {
   SphereDiagnostics fit;
   ASSERT_EQ(body.update(0, points, &fit).back().state, State::Discovered);
   EXPECT_STREQ(fit.reset, "initial");
+  ASSERT_EQ(fit.start.size(), graph.nodes.size());
+  EXPECT_LT(cv::norm(fit.start[0] - graph.nodes[0].center), 1.e-8);
+  for (size_t i = 0; i < graph.nodes.size(); ++i) {
+    ASSERT_EQ(fit.supportIDs.at(i).size(), 32u);
+    for (size_t j = 0; j < 32; ++j)
+      EXPECT_EQ(fit.supportIDs[i][j], i * 32 + j);
+  }
 
   // One missing foot must not restart the rest of the graph.
   points.resize(points.size() - 32);
@@ -311,6 +380,7 @@ TEST(Spheres, PersistentLossWithFreshCloud) {
       EXPECT_STREQ(fit.reset, "recovery");
       EXPECT_GT(fit.kept, 0u);
       for (size_t i = 0; i < graph.nodes.size(); ++i) {
+        EXPECT_EQ(fit.supportIDs.at(i).size(), 32u);
         EXPECT_GT(fit.weight.at(i), 0);
         EXPECT_LT(fit.residual.at(i), .02);
       }
@@ -323,6 +393,10 @@ TEST(Spheres, PersistentLossWithFreshCloud) {
     EXPECT_EQ(back[i].state, State::Tracking);
     EXPECT_LT(cv::norm(back[i].position - graph.nodes[i].center - shift), .03);
   }
+  body.update(49 / 30., {}, &fit);
+  EXPECT_TRUE(fit.start.empty());
+  for (auto &ids : fit.supportIDs)
+    EXPECT_TRUE(ids.empty());
 }
 TEST(Color, StereoAppearanceAndFallback) {
   TrackingEngine engine(testRig());

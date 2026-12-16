@@ -47,6 +47,10 @@ The demo writes `runs/demo/demo.mp4` from two camera feeds and the engine's curr
 
 Use `--list` to inspect work before running, `--cases` to select exact case names, and `--modes` to restrict algorithms. Quote names containing brackets. The full suite is a long offline experiment. A job checkpoints after scoring. Resume an interrupted batch with the same commands and `--resume`. Changing the binary, sandbox sources or job list requires a fresh `--out` folder. Completed jobs retain settings, predictions and metrics even if their input videos are evicted. The default 8 GiB cache budget is enforced between jobs and excludes reports and the current render. Use one writer per cache, or pass separate `--cache` directories.
 
+## Voxel volume and motion benchmark
+
+Run `bash scripts/voxel-bench.sh runs/voxel-first` in the activated environment. The [voxel benchmark](docs/voxel-benchmark.md) replays four camera videos for 107 trials, including rigid objects, all 96 CMU windows, a seated turn in place, a rolling chair, a pushed box and a kicked ball. It scores surface coverage, occupied cells and persistent ID movement before any body fitting. Open `demo.mp4` for the chaptered review or `issues.md` for flagged frames.
+
 ## Articulated human-shaped model
 
 Run `python -m sandbox.human_demo` for a 16-second replay showing both stereo pairs and the measured voxel map. The exported video is `runs/human/four-cameras.mp4`. Run `python -m sandbox run --suite human --out runs/dual-stereo --resume` for the eight four-camera tests. See [motion tests and measurement definitions](docs/human.md) for the distinction between reconstructed surfaces and independent tracker identities.
@@ -106,13 +110,22 @@ The first five methods are position controls. Their IDs are per-frame indices an
 
 The replay executable accepts `build/release/replay INPUT TRACKING.json MODE OUTPUT.jsonl [VOXELS.jsonl]`. Each dataset has a public `input` folder with FFV1 grayscale or BGRA AVI files and `rig.json`. Its sibling `truth` folder contains true camera settings, per-frame and per-exposure object states, instance masks and optional optical depth maps. The Python evaluator is the only consumer of object labels. Rendering, scoring, snapshot export and report writing are outside measured update times.
 
-Hardware capture, live calibration, VR adapters and AI are outside the current scope.
+The [C270 benchmark](docs/c270.md) measures delivery intervals and host decoding for one webcam. The tracker still uses replay. Live calibration, synchronized webcam input and VR output remain open.
 
 ## Dual-stereo body benchmark
 
 For a [96-recording benchmark with room and furniture tests](docs/cmu96.md), run `bash scripts/cmu96.sh runs/cmu96-first` in the activated environment. It produces one chaptered video, engine-only timings and accuracy reports. The 122 trials include a rolling chair with a seated rider, independent moving objects, stationary clutter and six camera layouts.
 
-Start with the [720p30 work notes and verification checklist](docs/fbt-720p30.md) for the latest results and limitations. The [five-tracker mocap benchmark](docs/mocap.md) measures the hip, both knees and both feet using four simulated cameras and recorded CMU motion.
+Start with the [30 Hz tracking plan](docs/fbt-720p30.md). Aim for **10–15 ms to decode and track a four-camera set** and **20 ms from capture to virtual tracker output**. The second target needs hardware timestamps. The [five-tracker mocap benchmark](docs/mocap.md) measures the hip, both knees and both feet using four simulated cameras and recorded CMU motion.
+
+For a 640 × 480 timing check, run
+
+```sh
+python -m sandbox mocap --resolution 480p --layouts near-45 corners-90 \
+  --workers 2 --parallel-decode --strict-processing --out runs/fbt-480p
+```
+
+Use `--resolution 720p` and a separate output directory for the original resolution. The processing check exits with code 2 if any trial exceeds 15 ms P95 including FFV1 decoding. Reports are saved even when the check fails.
 
 For one 66-second, 1080p30 demo covering five motions in two camera layouts, activate the Python environment and run the following from the repository root.
 
@@ -135,4 +148,4 @@ The first run downloads five recordings and renders the inputs. The command chec
 
 After building, run `bash scripts/performance.sh` to fetch the pinned CMU recordings and benchmark grayscale versus color at 18 and 30 fps. This produces the four-camera video in `runs/paired-30/color.mp4`, recorded movement scores, covered and uncovered bed trials, and five-, eight- and eleven-role measurements. See [the benchmark guide](docs/color-tracking.md) for reproduction and limitations.
 
-The core target is 15 ms. At 50 ms tracking is already in the poor range. The general and paired benchmarks use `--strict-core` for the outer P95 limit of 60 ms and maximum of 80 ms. See [the threading and latency tasks](docs/optimization.md).
+The older core-only checks remain available for regressions. The general and paired benchmarks use `--strict-core` for the outer P95 limit of 60 ms and maximum of 80 ms. See [the threading and latency tasks](docs/optimization.md).

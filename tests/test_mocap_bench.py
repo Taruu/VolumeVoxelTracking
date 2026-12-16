@@ -69,6 +69,7 @@ class MocapBenchTests(unittest.TestCase):
         self.assertEqual(result["late_pct"], 100)
         self.assertEqual(result["core_late_pct"], 0)
         self.assertTrue(result["core_in_budget"])
+        self.assertFalse(result["processing_in_budget"])
         fifo = queue_model(rows, "total_ms", False)
         latest = queue_model(rows, "total_ms", True)
         self.assertEqual(fifo["delivered"], 10)
@@ -79,6 +80,34 @@ class MocapBenchTests(unittest.TestCase):
         self.assertAlmostEqual(
             queue_model(rows, "algorithm_ms", True)["age_p95_ms"], 10
         )
+
+    def test_processing_budget_and_sampling(self):
+        rows = [
+            dict(t=i / 30, algorithm_ms=8, total_ms=t, cpu_ms=8, pair_workers=2)
+            for i, t in enumerate([99, 10, 15], start=11)
+        ]
+        result = timing(rows)
+        self.assertTrue(result["processing_in_budget"])
+        self.assertEqual(result["processing_goal_pct"], 50)
+        self.assertEqual(result["processing_budget_pct"], 100)
+        rows[-1]["total_ms"] = 16
+        self.assertFalse(timing(rows)["processing_in_budget"])
+        for r in rows:
+            r["total_ms"] = 20
+        model = queue_model(rows, "total_ms", True)
+        self.assertAlmostEqual(model["age_p95_ms"], 20)
+        self.assertAlmostEqual(model["onset_to_output_mean_ms"], 20 + 1000 / 60)
+
+    def test_skipped_set_delays_motion_response(self):
+        rows = [
+            dict(t=i / 30, total_ms=ms)
+            for i, ms in enumerate([70, 5, 5], start=12)
+        ]
+        model = queue_model(rows, "total_ms", True)
+        self.assertEqual(model["skipped"], 1)
+        # Onset intervals end at 0, 33.33, 66.67 ms relative to first sample.
+        # The first produces output at 70 ms, the next two at 75 ms.
+        self.assertAlmostEqual(model["onset_to_output_mean_ms"], (70 + 75 + 75) / 3 - 1000 / 60)
 
     def test_engine_load_and_per_frame_stage_sums(self):
         rows = [
@@ -111,6 +140,8 @@ class MocapBenchTests(unittest.TestCase):
                 core_p95_ms=ms,
                 core_max_ms=14,
                 core_late=0,
+                total_p95_ms=ms + 5,
+                late_pct=0,
                 map_to_trackers_p95_ms=4,
                 sphere_p95_ms=0.3,
                 engine_cpu_cores=0.4,
@@ -133,6 +164,7 @@ class MocapBenchTests(unittest.TestCase):
         before, after = run("v1", 10), run("v2", 7)
         rows = compare_runs(before, after)
         self.assertEqual([r["core_p95_ms"] for r in rows], [-3, -3])
+        self.assertEqual([r["total_p95_ms"] for r in rows], [-3, -3])
         self.assertEqual(rows[-1]["layout"], "ALL")
         for change in (
             dict(complete=False),

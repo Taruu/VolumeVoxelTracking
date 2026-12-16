@@ -11,7 +11,7 @@ def main():
 
     parser = argparse.ArgumentParser(description="VolumeVoxelTracking experiments")
     sub = parser.add_subparsers(required=True)
-    arguments(sub.add_parser("mocap", help="Five lower-body trackers on CMU motion at 720p30"))
+    arguments(sub.add_parser("mocap", help="Five lower-body trackers on CMU motion at 30 Hz"))
     p = sub.add_parser("run")
     p.add_argument("--suite", choices=SUITES, default="smoke")
     p.add_argument("--config", type=Path)

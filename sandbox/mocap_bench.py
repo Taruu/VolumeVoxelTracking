@@ -20,6 +20,9 @@ from .sphere_compute import device
 
 FPS = 30
 RESOLUTIONS = {"480p": (640, 480), "720p": (1280, 720)}
+PROCESSING_GOAL_MS = 10.0
+PROCESSING_BUDGET_MS = 15.0
+CAPTURE_TO_OUTPUT_MS = 20.0
 EXTRA = {
     "kick": (
         "10_03__soccer-kick-ball__120fps.bvh",
@@ -160,9 +163,17 @@ def timing(rows):
             float(np.mean([r["engine_cpu_ms"] for r in live])) * FPS / 1000
         )
     core_late = sum(r["algorithm_ms"] > 1000 / FPS for r in live)
+    # Measure decode through fit on each whole set. File replay has no
+    # hardware exposure or virtual tracker publication timestamps.
+    total = np.asarray([r["total_ms"] for r in live])
+    if not np.isfinite(total).all() or np.any(total < 0):
+        raise ValueError("Invalid replay timings")
     summary.update(
-        total_p50_ms=percentile([r["total_ms"] for r in live]),
-        total_max_ms=max(r["total_ms"] for r in live),
+        total_p50_ms=percentile(total),
+        total_max_ms=float(total.max()),
+        processing_goal_pct=float(100 * np.mean(total <= PROCESSING_GOAL_MS)),
+        processing_budget_pct=float(100 * np.mean(total <= PROCESSING_BUDGET_MS)),
+        processing_in_budget=summary["total_p95_ms"] <= PROCESSING_BUDGET_MS,
         late_pct=100 * summary["late"] / len(live),
         core_late=core_late,
         core_late_pct=100 * core_late / len(live),
@@ -196,6 +207,8 @@ def compare_runs(before, after):
         "core_p95_ms",
         "core_max_ms",
         "core_late",
+        "total_p95_ms",
+        "late_pct",
         "map_to_trackers_p95_ms",
         "sphere_p95_ms",
         "engine_cpu_cores",
@@ -215,10 +228,15 @@ def compare_runs(before, after):
 
 
 def queue_model(rows, service, latest):
-    """Model age on fixed service traces. No predictions are recomputed after skips."""
+    """Model set age and uniform motion onset on fixed service traces."""
     ready = np.array([r["t"] * 1000 for r in rows])
     free = 0.0
     ages = []
+    # Each active sample represents one interval of possible motion onsets
+    # ending at that sample. A skip defers those onsets to the next output.
+    response_sum = 0.0
+    active = sum(r["t"] >= 0.4 for r in rows)
+    first_pending = len(rows) - active
     i = 0
     while i < len(rows):
         start = max(free, ready[i])
@@ -226,16 +244,22 @@ def queue_model(rows, service, latest):
             i = int(np.searchsorted(ready, start, side="right") - 1)
         free = start + rows[i][service]
         if rows[i]["t"] >= 0.4:
-            ages.append(free - ready[i])
+            age = free - ready[i]
+            ages.append(age)
+            pending = i - first_pending + 1
+            gap_ms = pending * 1000 / FPS
+            response_sum += pending * (age + gap_ms / 2)
+            first_pending = i + 1
         i += 1
     return dict(
         service=service,
         policy="latest" if latest else "fifo",
         delivered=len(ages),
-        skipped=sum(r["t"] >= 0.4 for r in rows) - len(ages),
+        skipped=active - len(ages),
         age_p50_ms=percentile(ages),
         age_p95_ms=percentile(ages, 95),
         age_max_ms=max(ages, default=None),
+        onset_to_output_mean_ms=response_sum / active if active else None,
     )
 
 
@@ -272,6 +296,13 @@ def benchmark(args, inputs):
         workers=args.workers,
         parallel_decode=args.parallel_decode,
         resolution=args.resolution,
+        targets=dict(
+            fps=FPS,
+            processing_goal_ms=PROCESSING_GOAL_MS,
+            processing_p95_ms=PROCESSING_BUDGET_MS,
+            capture_to_output_p95_ms=CAPTURE_TO_OUTPUT_MS,
+        ),
+        capture_to_output_p95_ms=None,
         inputs={},
         tracking={},
     )
@@ -354,7 +385,10 @@ def benchmark(args, inputs):
                 dict(layout=layout, motion=motion, workers=workers, **quality, **score)
             )
             print(
-                f"{layout}/{motion} workers={workers} core P95 {score['core_p95_ms']:.2f} ms, within 10 cm {quality['within10_pct']:.1f}%",
+                f"{layout}/{motion} workers={workers} core P95 {score['core_p95_ms']:.2f} ms, "
+                f"with file decode P95 {score['total_p95_ms']:.2f} ms "
+                f"({'pass' if score['processing_in_budget'] else 'over budget'}), "
+                f"within 10 cm {quality['within10_pct']:.1f}%",
                 flush=True,
             )
             pooled.extend(
@@ -383,6 +417,9 @@ def benchmark(args, inputs):
             workers=w,
             trials_over20=sum(
                 not r["core_in_budget"] for r in cases if r["workers"] == w
+            ),
+            trials_over_processing_budget=sum(
+                not r["processing_in_budget"] for r in cases if r["workers"] == w
             ),
             **timing([r for r in pooled if r["workers"] == w]),
         )
@@ -417,6 +454,10 @@ def benchmark(args, inputs):
 
         render(root, args.binary)
     if args.strict_budget and any(r["trials_over20"] for r in by_worker):
+        raise SystemExit(2)
+    if args.strict_processing and any(
+        r["trials_over_processing_budget"] for r in by_worker
+    ):
         raise SystemExit(2)
 
 
@@ -460,6 +501,11 @@ def arguments(parser):
         "--strict-budget",
         action="store_true",
         help="Exit 2 for any core P95 above 20 ms",
+    )
+    parser.add_argument(
+        "--strict-processing",
+        action="store_true",
+        help=f"Exit 2 if any trial exceeds {PROCESSING_BUDGET_MS:g} ms P95 including file decode",
     )
     parser.set_defaults(func=run)
 
