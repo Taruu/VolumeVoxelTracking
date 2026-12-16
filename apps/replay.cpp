@@ -165,13 +165,16 @@ int main(int argc, char **argv) try {
         decodeView(j);
     }
     double decode = elapsed(start);
+    auto engineCpu = std::clock();
     auto algorithmStart = Clock::now();
     auto result = engine.process(frames);
     auto sphereStart = Clock::now();
     const auto *anchors = spheres ? &spheres->update(frames.time, engine.snapshot()) : nullptr;
     double sphereMs = elapsed(sphereStart);
-    double algo = elapsed(algorithmStart), total = elapsed(start),
-           cpuMs = (std::clock() - cpu) * 1000. / CLOCKS_PER_SEC;
+    double algo = elapsed(algorithmStart), total = elapsed(start);
+    auto cpuEnd = std::clock();
+    double cpuMs = (cpuEnd - cpu) * 1000. / CLOCKS_PER_SEC;
+    double engineCpuMs = (cpuEnd - engineCpu) * 1000. / CLOCKS_PER_SEC;
     auto &d = result.diagnostics;
 
     json trackers = json::array();
@@ -185,6 +188,7 @@ int main(int argc, char **argv) try {
                 {"algorithm_ms", algo},
                 {"total_ms", total},
                 {"cpu_ms", cpuMs},
+                {"engine_cpu_ms", engineCpuMs},
                 {"rss_mb", peakMiB()},
                 {"filter_ms", d.filterMs},
                 {"stereo_ms", d.stereoMs},

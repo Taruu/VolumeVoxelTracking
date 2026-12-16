@@ -18,6 +18,32 @@ The first run downloads five checksum-verified BVH files plus their terms and re
 
 Worker mode 0 starts with one tracking worker and adds a helper after a slow update. Modes 1 and 2 fix the tracking worker count. Each selected mode runs sequentially on identical camera files. The benchmark fails if the modes produce different tracker positions, states, appearance, support or other tracking data. It counts accuracy once per camera layout and recording. The optional `--parallel-decode` flag decodes the four FFV1 files concurrently before handing the synchronized set to the engine. The file readers and tracker run in separate stages.
 
+## Real-speed video and engine comparisons
+
+With the project's Python environment active, use a fresh directory for each build. These commands reproduce the demo on the i5-12450H using the same four logical CPUs as the benchmark above. Omit `taskset -c 0,2,4,6` on other CPU layouts and keep the allocation consistent across runs.
+
+```sh
+taskset -c 0,2,4,6 bash scripts/mocap-demo.sh runs/mocap-demo
+# After an engine change
+taskset -c 0,2,4,6 bash scripts/mocap-demo.sh runs/mocap-next --before runs/mocap-demo
+```
+
+The script rebuilds release and runs `sandbox mocap --layouts near-45 corners-90 --workers 2 --parallel-decode --video`. It keeps all ten trials in one 1080p30 `demo.mp4`. The two thumbnails show the left camera in each pair. The engine receives all four views. After a four-second opening, the movie plays 1,380 active sets at the original 30 Hz, followed by accuracy and performance summaries. This is a timed replay of simulated views driven by recorded movement. Playback speed stays fixed even if the engine misses a deadline.
+
+The movie uses metrics from the first selected worker mode. Only after benchmarking does the renderer replay each trial into a temporary voxel file, checking that the tracking outputs match the timed run. The map shows fresh observations, connected estimates and white crosses for reference joints. Amber rings denote predictions. Lost points and their links disappear. To re-encode from a completed demo benchmark with the same binary and cached inputs, run `python -m sandbox.mocap_video runs/mocap-demo`.
+
+| Metric in timing.csv and cases.csv | Work included |
+| --- | --- |
+| `sphere_p95_ms` | Read the persistent voxel snapshot and fit five points |
+| `map_to_trackers_p95_ms` | Cluster stereo samples, update and associate voxels, then fit the points |
+| `core_p95_ms` | Process four decoded images through all five tracker outputs |
+| `engine_cpu_cores` | Mean process CPU time across engine threads divided by 33.33 ms |
+| `core_late` | Active sets taking longer than the 30 Hz interval in the engine |
+
+These intervals overlap. The benchmark sums the map and fit stages per frame before computing percentiles. Engine CPU load uses `engine_cpu_ms` from replay, excluding file decode, simulation, scoring, voxel export and movie rendering. A load of 0.32 means 32% of one logical CPU on average at 30 Hz. The video smooths load over the last 30 active sets within each clip. The existing `cpu_cores` field includes decoding.
+
+`--before` compares completed demo-format runs with the same datasets, tracker settings, worker modes, decoding mode, CPU model and affinity. `deltas.csv` gives new minus previous values per trial and for all frames pooled by worker mode. Times are in milliseconds and changes to percentages are in percentage points. Keep the two manifests for their binary hashes. To compare without rendering, use the same `python -m sandbox mocap` options directly, omitting `--video`.
+
 ## Motion data and scoring
 
 The source is [EntVista's cleaned CMU dataset](https://huggingface.co/datasets/EntVista/metrixel-cmu-mocap-clean/tree/6fb1a0e673f023f44684fd53aeb695e492aa36d5/data). The data used in this project was obtained from [mocap.cs.cmu.edu](https://mocap.cs.cmu.edu/). The database was created with funding from NSF EIA-0196217. The downloaded terms are stored in `runs/mocap/LICENSE.md`.

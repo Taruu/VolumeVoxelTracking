@@ -720,15 +720,8 @@ def motion_card(reports):
     return img
 
 
-def run(root=OUT):
-    cv.setNumThreads(1)
-    manifest = read(root / "manifest.json")
-    if not manifest["complete"]:
-        raise ValueError("Incomplete benchmark")
-    settings = manifest["settings"]
-    fps = settings["simulation"]["fps"]
-    temp = root / "report.partial.mp4"
-    cmd = [
+def video_command(temp, fps):
+    return [
         "ffmpeg",
         "-v",
         "error",
@@ -757,7 +750,17 @@ def run(root=OUT):
         "+faststart",
         str(temp),
     ]
-    with subprocess.Popen(cmd, stdin=subprocess.PIPE) as encoder:
+
+
+def run(root=OUT):
+    cv.setNumThreads(1)
+    manifest = read(root / "manifest.json")
+    if not manifest["complete"]:
+        raise ValueError("Incomplete benchmark")
+    settings = manifest["settings"]
+    fps = settings["simulation"]["fps"]
+    temp = root / "report.partial.mp4"
+    with subprocess.Popen(video_command(temp, fps), stdin=subprocess.PIPE) as encoder:
 
         def hold(img, seconds):
             for _ in range(seconds * fps):

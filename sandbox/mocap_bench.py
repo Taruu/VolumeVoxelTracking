@@ -129,18 +129,84 @@ def precision(entries):
     )
 
 
+def map_to_trackers(row):
+    """Cluster stereo samples, update persistent voxels, then fit the five points."""
+    return row["voxel_ms"] + row["association_ms"] + row["sphere_ms"]
+
+
 def timing(rows):
     live = [r | dict(fps=FPS) for r in rows if r["t"] >= 0.4]
     summary = stats(live)
+    if "sphere_ms" in live[0]:
+        for name, times in (
+            ("map_to_trackers", [map_to_trackers(r) for r in live]),
+            ("sphere", [r["sphere_ms"] for r in live]),
+        ):
+            summary.update(
+                {
+                    f"{name}_mean_ms": float(np.mean(times)),
+                    f"{name}_p50_ms": percentile(times),
+                    f"{name}_p95_ms": percentile(times, 95),
+                    f"{name}_max_ms": max(times),
+                }
+            )
+    if "engine_cpu_ms" in live[0]:
+        summary["engine_cpu_cores"] = (
+            float(np.mean([r["engine_cpu_ms"] for r in live])) * FPS / 1000
+        )
+    core_late = sum(r["algorithm_ms"] > 1000 / FPS for r in live)
     summary.update(
         total_p50_ms=percentile([r["total_ms"] for r in live]),
         total_max_ms=max(r["total_ms"] for r in live),
         late_pct=100 * summary["late"] / len(live),
-        core_late_pct=100
-        * sum(r["algorithm_ms"] > 1000 / FPS for r in live)
-        / len(live),
+        core_late=core_late,
+        core_late_pct=100 * core_late / len(live),
     )
     return summary
+
+
+def compare_runs(before, after):
+    """Only compare the same clips, settings and CPU allocation."""
+    for run in (before, after):
+        if not run["complete"] or "cases" not in run:
+            raise ValueError("Expected a complete mocap benchmark with case metrics")
+    for key in ("cpu", "cpus", "parallel_decode", "roles", "workers", "tracking"):
+        if before[key] != after[key]:
+            raise ValueError(f"Incompatible mocap runs: {key}")
+    if {k: v["dataset"] for k, v in before["inputs"].items()} != {
+        k: v["dataset"] for k, v in after["inputs"].items()
+    }:
+        raise ValueError("Different mocap inputs")
+
+    def index(run):
+        return {(r["layout"], r["motion"], r["workers"]): r for r in run["cases"]} | {
+            ("ALL", "ALL", r["workers"]): r | run["precision"] for r in run["timing"]
+        }
+
+    old, new = index(before), index(after)
+    if old.keys() != new.keys():
+        raise ValueError("Different mocap trials")
+    metrics = (
+        "core_p50_ms",
+        "core_p95_ms",
+        "core_max_ms",
+        "core_late",
+        "map_to_trackers_p95_ms",
+        "sphere_p95_ms",
+        "engine_cpu_cores",
+        "within10_pct",
+        "all_within10_pct",
+        "lost_pct",
+    )
+    return [
+        dict(
+            layout=k[0],
+            motion=k[1],
+            workers=k[2],
+            **{m: new[k][m] - old[k][m] for m in metrics},
+        )
+        for k in new
+    ]
 
 
 def queue_model(rows, service, latest):
@@ -178,6 +244,8 @@ def run(args):
     mocap.START.update(OFFSETS)
     mocap.fetch()
     root = args.out
+    if args.before and args.before.resolve() == root.resolve():
+        raise ValueError("Choose a separate output directory for the new benchmark")
     root.mkdir(exist_ok=True, parents=True)
     metadata = dict(
         complete=False,
@@ -189,9 +257,11 @@ def run(args):
         workers=args.workers,
         parallel_decode=args.parallel_decode,
         inputs={},
+        tracking={},
     )
     save(root / "manifest.json", metadata)
     # Finish rendering before timing any replay.
+    CACHE.mkdir(exist_ok=True, parents=True)
     jobs = []
     for layout in args.layouts:
         for motion in args.motions:
@@ -232,6 +302,8 @@ def run(args):
                 check=True,
             )
             rows = predictions(prediction)
+            if "engine_cpu_ms" not in rows[0]:
+                raise ValueError("Rebuild replay to measure engine-only CPU time")
             current = [signal(r) for r in rows]
             if baseline is None:
                 baseline = current
@@ -311,22 +383,37 @@ def run(args):
         ),
         swapped_pair_frames=sum(r["swapped_pair_frames"] for r in chosen),
     )
-    save(
-        root / "manifest.json",
-        metadata
-        | dict(
-            complete=True,
-            precision=summary,
-            timing=by_worker,
-            worker_comparison=len(args.workers) > 1,
-        ),
+    metadata.update(
+        complete=True,
+        precision=summary,
+        cases=cases,
+        timing=by_worker,
+        worker_comparison=len(args.workers) > 1,
     )
+    save(root / "manifest.json", metadata)
+    if args.before:
+        deltas = compare_runs(
+            read(args.before / "manifest.json"), read(root / "manifest.json")
+        )
+        write_table(root / "deltas.csv", deltas)
+    if args.video:
+        from .mocap_video import render
+
+        render(root, args.binary)
     if args.strict_budget and any(r["trials_over20"] for r in by_worker):
         raise SystemExit(2)
 
 
 def arguments(parser):
     parser.add_argument("--out", type=Path, default=ROOT / "runs/mocap-bench")
+    parser.add_argument(
+        "--before", type=Path, help="Write deltas.csv against a prior mocap run"
+    )
+    parser.add_argument(
+        "--video",
+        action="store_true",
+        help="Render demo.mp4 for the first worker mode after all timing runs",
+    )
     parser.add_argument("--binary", type=Path, default=ROOT / "build/release/replay")
     parser.add_argument(
         "--parallel-decode",

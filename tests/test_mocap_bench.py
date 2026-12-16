@@ -4,6 +4,7 @@ import unittest
 
 from sandbox.mocap_bench import (
     DURATIONS,
+    compare_runs,
     precision,
     queue_model,
     samples,
@@ -76,3 +77,66 @@ class MocapBenchTests(unittest.TestCase):
         self.assertAlmostEqual(
             queue_model(rows, "algorithm_ms", True)["age_p95_ms"], 10
         )
+
+    def test_engine_load_and_per_frame_stage_sums(self):
+        rows = [
+            dict(
+                t=i / 30,
+                algorithm_ms=10,
+                total_ms=70,
+                cpu_ms=50,
+                engine_cpu_ms=12,
+                pair_workers=2,
+                voxel_ms=a,
+                association_ms=b,
+                sphere_ms=0.25,
+            )
+            for i, a, b in [(11, 100, 100), (12, 1, 5), (13, 5, 1)]
+        ]
+        result = timing(rows)
+        self.assertAlmostEqual(result["engine_cpu_cores"], 0.36)
+        self.assertEqual(result["map_to_trackers_p95_ms"], 6.25)
+        self.assertEqual(result["sphere_p50_ms"], 0.25)
+        self.assertEqual(result["core_late"], 0)
+        self.assertEqual(result["late"], 2)
+
+    def test_compare_mocap_runs(self):
+        def run(binary, ms):
+            quality = dict(within10_pct=90, all_within10_pct=70, lost_pct=1)
+            times = dict(
+                workers=2,
+                core_p50_ms=6,
+                core_p95_ms=ms,
+                core_max_ms=14,
+                core_late=0,
+                map_to_trackers_p95_ms=4,
+                sphere_p95_ms=0.3,
+                engine_cpu_cores=0.4,
+            )
+            return dict(
+                complete=True,
+                cpu="test",
+                cpus=[0, 1],
+                parallel_decode=True,
+                binary=binary,
+                roles=LOWER,
+                workers=[2],
+                tracking={},
+                inputs={"near-45/dance": dict(dataset="clip")},
+                cases=[dict(layout="near-45", motion="dance", **times, **quality)],
+                timing=[times],
+                precision=quality,
+            )
+
+        before, after = run("v1", 10), run("v2", 7)
+        rows = compare_runs(before, after)
+        self.assertEqual([r["core_p95_ms"] for r in rows], [-3, -3])
+        self.assertEqual(rows[-1]["layout"], "ALL")
+        for change in (
+            dict(complete=False),
+            dict(inputs={}),
+            dict(cpus=[0]),
+            dict(tracking={"voxel": 0.04}),
+        ):
+            with self.assertRaises(ValueError):
+                compare_runs(before, after | change)

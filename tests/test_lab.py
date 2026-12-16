@@ -82,6 +82,9 @@ class Simulation(unittest.TestCase):
         (self.base / "hidden").rename(self.data / "truth")
         for mode in METHODS:
             rows = predictions(self.base / mode)
+            for row in rows:
+                self.assertGreaterEqual(row["engine_cpu_ms"], 0)
+                self.assertLessEqual(row["engine_cpu_ms"], row["cpu_ms"])
             metrics, _ = score(self.data, rows)
             self.assertGreater(metrics["measured_pct"], 80, mode)
             self.assertLess(metrics["median_cm"], 10, mode)

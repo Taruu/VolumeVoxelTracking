@@ -112,6 +112,18 @@ Hardware capture, live calibration, VR adapters and AI are outside the current s
 
 Start with the [720p30 work notes and verification checklist](docs/fbt-720p30.md) for the latest results and limitations. The [five-tracker mocap benchmark](docs/mocap.md) measures the hip, both knees and both feet using four simulated cameras and recorded CMU motion.
 
+For one 66-second, 1080p30 demo covering five motions in two camera layouts, activate the Python environment and run the following from the repository root.
+
+```sh
+bash scripts/mocap-demo.sh runs/demo-v1
+# After changing the engine
+bash scripts/mocap-demo.sh runs/demo-v2 --before runs/demo-v1
+```
+
+Each run builds release, measures the two-worker engine, then writes `demo.mp4` in the chosen directory. The second run also writes `deltas.csv`. See [timing boundaries and comparison settings](docs/mocap.md#real-speed-video-and-engine-comparisons) for the CPU load and voxel-to-tracker measurements.
+
+To benchmark all worker modes without generating video, run
+
 ```sh
 python -m sandbox mocap --layouts near-45 corners-90 --workers 0 1 2 \
   --parallel-decode --strict-budget --out runs/mocap-720p30
