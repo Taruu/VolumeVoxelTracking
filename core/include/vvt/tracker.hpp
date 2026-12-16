@@ -44,6 +44,7 @@ struct TrackingConfig {
   int tile = 16, samples = 100, radius = 16, block = 9, threshold = 16, refresh = 8;
   bool icp = false;
   std::vector<Selection> selections;
+  int workers = 0; // 0 auto, 1 serial, 2 split stereo pairs. Includes caller.
 };
 enum class State { Discovered, Tracking, Predicted, Lost };
 // Camera-derived, low precision RGB. Invalid means no chroma was supplied.
@@ -86,6 +87,7 @@ struct Diagnostics {
   int samples = 0, activeVoxels = 0, correspondences = 0, foregroundTiles = 0, cacheHits = 0,
       tiles = 0, skipped = 0;
   uint64_t matchPixels = 0, candidates = 0;
+  int pairWorkers = 1;
 };
 struct TrackingResult {
   std::vector<VirtualTracker> trackers;

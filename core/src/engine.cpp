@@ -1,10 +1,55 @@
 #include "internal.hpp"
+#include <functional>
+#include <semaphore>
 #include <stdexcept>
+#include <thread>
 namespace vvt {
+// One synchronous job at a time. Both paths finish before any borrowed
+// frames or per-call diagnostics can go out of scope, including on failure.
+class PairWorker {
+  std::binary_semaphore ready{0}, finished{0};
+  std::function<void()> job;
+  std::exception_ptr error;
+  std::thread worker{[this] {
+    for (;;) {
+      ready.acquire();
+      if (!job)
+        return;
+      try {
+        job();
+      } catch (...) {
+        error = std::current_exception();
+      }
+      finished.release();
+    }
+  }};
+
+public:
+  template <class F, class G> void run(F first, G second) {
+    job = second;
+    error = nullptr;
+    ready.release();
+    try {
+      first();
+    } catch (...) {
+      finished.acquire();
+      throw;
+    }
+    finished.acquire();
+    if (error)
+      std::rethrow_exception(error);
+  }
+  ~PairWorker() {
+    job = {};
+    ready.release();
+    worker.join();
+  }
+};
+Pipeline::~Pipeline() = default;
 Pipeline::Pipeline(CameraRig r, TrackingConfig c)
     : rig(std::move(r)), cfg(c), views(rig.cameras.size()), pairs(views.size() / 2) {
   if ((views.size() != 2 && views.size() != 4) || rig.width < 1 || rig.height < 1 ||
-      rig.background < 1 ||
+      rig.background < 1 || c.workers < 0 || c.workers > 2 ||
       !(c.voxel >= .001 && c.voxel <= 1 && c.minDepth > 0 && c.maxDepth > c.minDepth &&
         c.coast >= 0) ||
       c.tile < 1 || c.tile > 4096 || c.block < 5 || c.block % 2 == 0 ||
@@ -19,9 +64,18 @@ Pipeline::Pipeline(CameraRig r, TrackingConfig c)
           cv::norm(right.origin - l.origin - l.rows.t() * Vec(l.baseline, 0, 0)) < 1.e-6))
       throw std::invalid_argument("Expected parallel rectified stereo pair");
   }
+  considerParallel(0);
 }
-void Pipeline::filter(const FrameSet &frames) {
-  for (size_t j = 0; j < views.size(); ++j) {
+void Pipeline::considerParallel(double elapsedMs) {
+  // Keep the worker until reset. Switching on and off as frames get faster
+  // would continuously pay thread startup costs in borderline scenes.
+  constexpr double targetMs = 15;
+  if (!helper && pairs.size() == 2 && cfg.algorithm != Algorithm::Rays &&
+      (cfg.workers == 2 || (cfg.workers == 0 && elapsedMs > targetMs)))
+    helper = std::make_unique<PairWorker>();
+}
+void Pipeline::filter(const FrameSet &frames, size_t first, size_t last) {
+  for (size_t j = first; j < last; ++j) {
     auto &v = views[j];
     auto &im = frames.frames[j].gray;
     v.regions.clear();
@@ -92,13 +146,33 @@ TrackingResult Pipeline::step(const FrameSet &frames) {
       throw std::invalid_argument("Unexpected frame format");
   TrackingResult result;
   auto &d = result.diagnostics;
+  d.pairWorkers = helper ? 2 : 1;
   auto start = Clock::now();
-  filter(frames);
+  if (helper)
+    helper->run([&] { filter(frames, 0, 2); }, [&] { filter(frames, 2, 4); });
+  else
+    filter(frames, 0, views.size());
   d.filterMs = ms(start);
   if (index >= rig.background) {
-    std::vector<Observation> points;
+    points.clear();
     start = Clock::now();
-    if (cfg.algorithm != Algorithm::Rays)
+    if (helper) {
+      Diagnostics other;
+      secondary.clear();
+      helper->run([&] { stereo(frames, 0, points, d); },
+                  [&] { stereo(frames, 2, secondary, other); });
+      d.pairObservations = {points.size(), secondary.size()};
+      d.discovery &= other.discovery;
+      d.tiles += other.tiles;
+      d.skipped += other.skipped;
+      d.foregroundTiles += other.foregroundTiles;
+      d.cacheHits += other.cacheHits;
+      d.samples += other.samples;
+      d.candidates += other.candidates;
+      d.matchPixels += other.matchPixels;
+      // Cluster in the same order as the serial pipeline.
+      points.insert(points.end(), secondary.begin(), secondary.end());
+    } else if (cfg.algorithm != Algorithm::Rays)
       for (size_t j = 0; j < views.size(); j += 2) {
         const auto startCount = points.size();
         stereo(frames, j, points, d);
@@ -119,6 +193,7 @@ TrackingResult Pipeline::step(const FrameSet &frames) {
     start = Clock::now();
     result.trackers = associate(groups, frames.time, d);
     d.associationMs = ms(start);
+    considerParallel(d.filterMs + d.stereoMs + d.voxelMs + d.associationMs);
   }
   previousTime = frames.time;
   ++index;
@@ -132,6 +207,7 @@ TrackingEngine::TrackingEngine(CameraRig r, TrackingConfig c)
 TrackingEngine::~TrackingEngine() = default;
 std::vector<VoxelSnapshot> TrackingEngine::snapshot() const {
   std::vector<VoxelSnapshot> result;
+  result.reserve(data->voxels.size());
   for (auto &v : data->voxels)
     result.push_back(
         {v.id, v.group, v.point, v.confidence, data->previousTime - v.last, v.appearance});

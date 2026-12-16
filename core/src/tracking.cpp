@@ -1,8 +1,37 @@
 #include "internal.hpp"
+#include <bit>
 #include <numeric>
-#include <unordered_set>
 namespace vvt {
 namespace {
+// Reuse a contiguous hash table across groups. Insert in reverse so equal-cost
+// candidates within a cell are visited in their original order.
+class CellIndex {
+  struct Entry {
+    Cell key;
+    size_t index, next;
+  };
+  static constexpr size_t end = SIZE_MAX;
+  std::vector<size_t> heads;
+  std::vector<Entry> entries;
+  size_t bucket(Cell key) const { return Hash{}(key) & (heads.size() - 1); }
+
+public:
+  void reset(size_t count) {
+    heads.assign(std::bit_ceil(2 * count), end);
+    entries.clear();
+    entries.reserve(count);
+  }
+  void insert(Cell key, size_t index) {
+    auto &head = heads[bucket(key)];
+    entries.push_back({key, index, head});
+    head = entries.size() - 1;
+  }
+  template <typename F> void visit(Cell key, F f) const {
+    for (auto k = heads[bucket(key)]; k != end; k = entries[k].next)
+      if (entries[k].key == key)
+        f(entries[k].index);
+  }
+};
 template <class F> void neighbors(Cell c, F f) {
   for (int i = -1; i <= 1; i++)
     for (int j = -1; j <= 1; j++)
@@ -229,6 +258,7 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
   std::unordered_map<uint64_t, std::vector<size_t>> members;
   for (size_t k = 0; k < voxels.size(); k++)
     members[voxels[k].group].push_back(k);
+  CellIndex local;
   for (size_t i = 0; i < tracks.size(); ++i) {
     Track &tr = tracks[i];
     auto &v = tr.value;
@@ -255,42 +285,42 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
     tr.measured = g.center;
     v.voxelIDs.clear();
     Vec delta = g.center - before;
-    std::unordered_map<Cell, std::vector<size_t>, Hash> local;
-    for (size_t k : members[v.id]) {
-      auto &old = voxels[k];
-      local[cell(old.point + delta, gate)].push_back(k);
-    }
+    const auto &prior = members[v.id];
+    local.reset(prior.size());
+    for (auto it = prior.rbegin(); it != prior.rend(); ++it)
+      local.insert(cell(voxels[*it].point + delta, gate), *it);
     // Distribute a bounded sample across the component rather than taking one face.
     auto &pts = g.points;
     int count = std::min(cfg.samples, int(pts.size()));
     std::vector<Vec> from, to;
-    std::unordered_set<size_t> taken;
     int textured = 0;
     for (int m = 0; m < count; m++) {
       auto &obs = pts[m * pts.size() / count];
       double best = gate * gate;
       size_t chosen = voxels.size();
       neighbors(cell(obs.point, gate), [&](Cell key) {
-        auto found = local.find(key);
-        if (found == local.end())
-          return;
-        for (auto k : found->second) {
+        local.visit(key, [&](size_t k) {
           auto &old = voxels[k];
+          // Frame time strictly increases. An update this frame consumes the voxel.
+          if (old.last == time)
+            return;
           Vec diff = old.point + delta - obs.point;
+          double distance = diff.dot(diff);
+          if (distance >= best)
+            return;
           double color = (old.color - obs.color) * .00065;
           double cost =
-              diff.dot(diff) + color * color + .0025 * old.appearance.difference(obs.appearance);
-          if (cost < best && !taken.contains(k)) {
+              distance + color * color + .0025 * old.appearance.difference(obs.appearance);
+          if (cost < best) {
             best = cost;
             chosen = k;
           }
-        }
+        });
       });
       if (chosen == voxels.size()) {
         voxels.push_back({nextVoxel++, v.id, obs.point, v.velocity, double(obs.color), .5, time,
                           obs.appearance});
       } else {
-        taken.insert(chosen);
         auto &old = voxels[chosen];
         if (time - old.last <= dt * 1.1 && obs.texture > 15 &&
             std::abs(old.color - obs.color) < 32) {
@@ -338,23 +368,40 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
           // Correct accumulated frame-to-frame error against a fixed local reference.
           // Color helps distinguish neighboring surface patches on the same plane.
           std::vector<Vec> anchor, target;
+          constexpr double limit = .045;
+          const bool indexed = pts.size() >= 128 && tr.reference.size() >= 32;
+          if (indexed) {
+            local.reset(pts.size());
+            for (size_t k = pts.size(); k-- > 0;)
+              local.insert(cell(pts[k].point, limit), k);
+          }
           for (auto &sample : tr.reference) {
             if (sample.texture < 24)
               continue;
             Vec offset = sample.point - tr.origin;
             Vec aim = g.center + proposal * offset;
-            double bestCost = .045 * .045;
+            double bestCost = limit * limit;
             const Observation *winner = nullptr;
-            for (auto &point : pts) {
+            auto consider = [&](const Observation &point) {
               Vec diff = point.point - aim;
+              double distance = diff.dot(diff);
+              if (distance > bestCost)
+                return;
               double color = .001 * (sample.color - point.color);
-              double cost = diff.dot(diff) + color * color +
-                            .0025 * sample.appearance.difference(point.appearance);
-              if (cost < bestCost) {
+              double cost =
+                  distance + color * color + .0025 * sample.appearance.difference(point.appearance);
+              // Preserve the first point in input order on ties across cells.
+              if (cost < bestCost || (cost == bestCost && winner && &point < winner)) {
                 winner = &point;
                 bestCost = cost;
               }
-            }
+            };
+            if (indexed)
+              neighbors(cell(aim, limit),
+                        [&](Cell key) { local.visit(key, [&](size_t k) { consider(pts[k]); }); });
+            else
+              for (auto &point : pts)
+                consider(point);
             if (winner) {
               anchor.push_back(offset);
               target.push_back(winner->point);

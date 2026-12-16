@@ -72,6 +72,7 @@ TrackingConfig config(const json &c, std::string name) {
   cfg.samples = c.at("samples");
   cfg.coast = c.at("coast");
   cfg.icp = c.at("icp");
+  cfg.workers = c.value("workers", cfg.workers);
   for (auto &s : c.at("selections"))
     cfg.selections.push_back({vec(s.at("center")), s.at("radius")});
   return cfg;
@@ -174,6 +175,7 @@ int main(int argc, char **argv) try {
                 {"association_ms", d.associationMs},
                 {"samples", d.samples},
                 {"pair_observations", d.pairObservations},
+                {"pair_workers", d.pairWorkers},
                 {"voxels", d.activeVoxels},
                 {"correspondences", d.correspondences},
                 {"tiles", d.tiles},

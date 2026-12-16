@@ -6,6 +6,31 @@ namespace vvt {
 namespace {
 int sad(const cv::Mat &a, const cv::Mat &b, int x, int y, int disparity, int r) {
 #if defined(__SSE2__) && !defined(VVT_SCALAR)
+  // Both loads stay inside their row. At the right edge use the scalar path.
+  if (r == 3 && x + 4 < a.cols) {
+    const auto mask = _mm_set_epi64x(0, 0x00ffffffffffffffLL);
+    __m128i sum = _mm_setzero_si128();
+    for (int k = y - 3; k <= y + 3; ++k) {
+      auto l = a.ptr<uchar>(k) + x - 3, right = b.ptr<uchar>(k) + x - 3 - disparity;
+      auto aa = _mm_loadl_epi64(reinterpret_cast<const __m128i *>(l));
+      auto bb = _mm_loadl_epi64(reinterpret_cast<const __m128i *>(right));
+      sum = _mm_add_epi32(sum, _mm_sad_epu8(_mm_and_si128(aa, mask), _mm_and_si128(bb, mask)));
+    }
+    return _mm_cvtsi128_si32(sum);
+  }
+  if (r == 4 && x + 11 < a.cols) {
+    // Include the ninth column in the high SAD lane. Reduce the two lanes
+    // once per patch instead of accumulating a scalar edge on every row.
+    const auto mask = _mm_set_epi64x(0xff, -1);
+    __m128i sum = _mm_setzero_si128();
+    for (int k = y - 4; k <= y + 4; ++k) {
+      auto l = a.ptr<uchar>(k) + x - 4, right = b.ptr<uchar>(k) + x - 4 - disparity;
+      auto aa = _mm_loadu_si128(reinterpret_cast<const __m128i *>(l));
+      auto bb = _mm_loadu_si128(reinterpret_cast<const __m128i *>(right));
+      sum = _mm_add_epi32(sum, _mm_sad_epu8(_mm_and_si128(aa, mask), _mm_and_si128(bb, mask)));
+    }
+    return _mm_cvtsi128_si32(_mm_add_epi32(sum, _mm_srli_si128(sum, 8)));
+  }
   if (r == 4) {
     __m128i sum = _mm_setzero_si128();
     int edge = 0;

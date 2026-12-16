@@ -114,6 +114,8 @@ def summarize(root, focused):
                 late=stats["late"],
                 cpu_one_core_pct=stats["stages"]["cpu"]["budget_pct"],
                 core_target_pct=stats["core_target_pct"],
+                core_budget_pct=stats["core_budget_pct"],
+                core_in_budget=stats["core_in_budget"],
                 core_poor_pct=stats["core_poor_pct"],
                 core_p95_band=stats["core_p95_band"],
                 core_mean_ms=stats["core_mean_ms"],
@@ -297,7 +299,7 @@ def cost_card(report):
     )
     title(
         img,
-        "Aim for 15 ms or faster. At 50 ms, full-body tracking already feels delayed. The table shows pooled times.",
+        "Aim for 15 ms, with a 20 ms P95 budget. At 50 ms tracking feels delayed. The table shows pooled times.",
         46,
         933,
         25,

@@ -58,18 +58,23 @@ struct Hash {
 inline Cell cell(Vec p, double s) {
   return {int(floor(p[0] / s)), int(floor(p[1] / s)), int(floor(p[2] / s))};
 }
+class PairWorker;
 struct Pipeline {
   CameraRig rig;
   TrackingConfig cfg;
   std::vector<View> views;
   std::vector<Pair> pairs;
+  std::unique_ptr<PairWorker> helper;
+  std::vector<Observation> points, secondary;
   std::vector<Voxel> voxels;
   std::vector<Track> tracks;
   uint64_t nextVoxel = 1, nextTrack = 1;
   int index = 0;
   double previousTime = -INFINITY;
   Pipeline(CameraRig, TrackingConfig);
-  void filter(const FrameSet &);
+  ~Pipeline();
+  void considerParallel(double elapsedMs);
+  void filter(const FrameSet &, size_t first, size_t last);
   std::optional<Vec> rays() const;
   void stereo(const FrameSet &, int, std::vector<Observation> &, Diagnostics &);
   std::vector<Group> cluster(const std::vector<Observation> &);

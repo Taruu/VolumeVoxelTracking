@@ -27,7 +27,8 @@ Core time starts when the four decoded grayscale images and optional aligned col
 | Core measurement | Interpretation |
 | --- | --- |
 | At most 15 ms | Target for real-time full-body tracking |
-| Over 15 and under 50 ms | Needs optimization |
+| Over 15 through 20 ms | Within the P95 processing budget |
+| Over 20 and under 50 ms | Needs optimization |
 | 50 ms or more | Poor for real-time full-body tracking |
 | P95 over 60 ms or any frame over 80 ms | Trial fails the outer limits |
 

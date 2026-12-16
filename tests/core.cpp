@@ -135,6 +135,80 @@ TEST(Stereo, IndependentPairContributions) {
   EXPECT_GT(aOnly.pairObservations[0], 0);
   EXPECT_EQ(aOnly.pairObservations[1], 0);
 }
+TEST(Stereo, AutoUsesSecondWorkerOnlyForOverBudgetDualStereo) {
+  auto rig = testRig();
+  auto second = testRig().cameras;
+  rig.cameras.insert(rig.cameras.end(), second.begin(), second.end());
+  FrameSet four = blank(0);
+  four.frames.resize(4);
+  Pipeline automatic(rig, {});
+  automatic.considerParallel(15);
+  EXPECT_EQ(automatic.step(four).diagnostics.pairWorkers, 1);
+  automatic.considerParallel(15.1);
+  four.time = .03;
+  EXPECT_EQ(automatic.step(four).diagnostics.pairWorkers, 2);
+  automatic.considerParallel(4);
+  four.time = .06;
+  EXPECT_EQ(automatic.step(four).diagnostics.pairWorkers, 2);
+  Pipeline single(testRig(), {});
+  single.considerParallel(21);
+  EXPECT_EQ(single.step(blank(0)).diagnostics.pairWorkers, 1);
+}
+TEST(Stereo, ParallelPairsMatchSerialThroughDropsAndReset) {
+  auto rig = testRig();
+  for (auto cam : testRig().cameras) {
+    cam.origin[1] += .15;
+    rig.cameras.push_back(cam);
+  }
+  auto duplicate = [](FrameSet frame) {
+    auto other = frame.frames;
+    frame.frames.insert(frame.frames.end(), other.begin(), other.end());
+    return frame;
+  };
+  TrackingConfig cfg;
+  cfg.workers = 3;
+  EXPECT_THROW(TrackingEngine(rig, cfg), std::invalid_argument);
+  for (auto mode : {Algorithm::Persistent, Algorithm::Full, Algorithm::Hybrid}) {
+    cfg.algorithm = mode;
+    cfg.block = 7;
+    cfg.workers = 1;
+    TrackingEngine serial(rig, cfg);
+    cfg.workers = 2;
+    TrackingEngine parallel(rig, cfg);
+    auto incomplete = duplicate(blank(0));
+    incomplete.frames[2].gray.release();
+    parallel.process(incomplete);
+    EXPECT_THROW(parallel.process(duplicate(target(.03))), std::invalid_argument);
+    parallel.reset();
+    for (int i = 0; i < 12; ++i) {
+      auto frame = duplicate(i ? target(i * .03) : blank(0));
+      if (i == 3 || i == 6)
+        frame.frames[i == 3 ? 0 : 3].gray.release();
+      auto a = serial.process(frame), b = parallel.process(frame);
+      EXPECT_EQ(a.diagnostics.pairWorkers, 1);
+      EXPECT_EQ(b.diagnostics.pairWorkers, 2);
+      EXPECT_EQ(a.diagnostics.pairObservations, b.diagnostics.pairObservations);
+      EXPECT_EQ(a.diagnostics.candidates, b.diagnostics.candidates);
+      EXPECT_EQ(a.diagnostics.discovery, b.diagnostics.discovery);
+      EXPECT_EQ(a.diagnostics.cacheHits, b.diagnostics.cacheHits);
+      ASSERT_EQ(a.trackers.size(), b.trackers.size());
+      for (size_t j = 0; j < a.trackers.size(); ++j) {
+        EXPECT_EQ(a.trackers[j].id, b.trackers[j].id);
+        EXPECT_EQ(a.trackers[j].voxelIDs, b.trackers[j].voxelIDs);
+        EXPECT_EQ(a.trackers[j].position, b.trackers[j].position);
+      }
+      auto va = serial.snapshot(), vb = parallel.snapshot();
+      ASSERT_EQ(va.size(), vb.size());
+      if (i == 1 && mode >= Algorithm::Persistent)
+        EXPECT_FALSE(va.empty());
+      for (size_t j = 0; j < va.size(); ++j) {
+        EXPECT_EQ(va[j].id, vb[j].id);
+        EXPECT_EQ(va[j].position, vb[j].position);
+        EXPECT_EQ(va[j].age, vb[j].age);
+      }
+    }
+  }
+}
 TEST(Spheres, TranslationOcclusionAndReentry) {
   SphereSetup graph{{{"a", {0, 0, 0}, .06}, {"b", {.4, 0, 0}, .06}}, {{0, 1}}, {}};
   FloatingSpheres spheres(graph);

@@ -11,7 +11,7 @@
     "calibration_error": 0, "vibration": 0
   },
   "tracking": {
-    "voxel": 0.03, "tile": 16, "samples": 100, "radius": 16,
+    "workers": 0, "voxel": 0.03, "tile": 16, "samples": 100, "radius": 16,
     "block": 9, "threshold": 16, "refresh": 8, "min_depth": 0.75,
     "max_depth": 5.0, "coast": 0.3, "use_color": true, "icp": false, "selections": []
   }
