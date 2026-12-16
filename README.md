@@ -1,13 +1,17 @@
 # VolumeVoxelTracking
 
-A CPU-first, local C++20 library for testing multi-view motion tracking. The Python lab renders camera inputs and scores estimates. The C++ replay executable has no dependency on simulated object descriptions. See [color tracking and measured motion](docs/color-tracking.md), [optimization tasks](docs/optimization.md) and the [earlier feasibility study](docs/feasibility.md).
+Track independent virtual markers on moving 3D surfaces using a local C++20 CPU engine. Four simulated cameras feed two stereo pairs. The engine reconstructs persistent voxels, and each marker follows nearby geometry and color. The Python lab renders inputs, measures tracking error and creates chaptered test videos.
+
+**Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. The current markers estimate translation. The next experiment adds local rotation and persistent patch templates. The articulated body solver remains available for comparisons.
+
+[Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [Benchmark results](docs/volume-markers.md)
 
 ## Build on Linux
 
 Tested with Debian 12, GCC 12, CMake 3.25, OpenCV 4.6 in C++, FFmpeg 5 and Python 3.11. Install development packages with the system package manager, then create an isolated Python environment.
 
 ```sh
-sudo apt install build-essential cmake libopencv-dev libavformat-dev libavcodec-dev libavutil-dev ffmpeg libgtest-dev nlohmann-json3-dev python3-venv
+sudo apt install build-essential cmake libopencv-dev libavformat-dev libavcodec-dev libavutil-dev ffmpeg libgtest-dev nlohmann-json3-dev python3-venv ca-certificates fonts-lato
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -17,6 +21,23 @@ ctest --preset release
 ```
 
 The library target is `vvt`. Replay uses one OpenCV worker and can split the stereo pairs across two tracking workers. On x86-64, the 7×7 and 9×9 patch matchers use SSE2 with safe edge handling. Configure with `-DVVT_SCALAR=ON` to disable these intrinsics. The CPU experiments run offline once the dependencies and any requested motion recordings are available.
+
+## Generate the test videos
+
+With the Python environment activated, use a fresh output directory. The first run downloads and verifies the [96 CMU recordings](configs/cmu96.json), then renders the four camera views locally. Allow about 15 GiB for generated data and cache. See [dataset provenance and system requirements](docs/requirements.md).
+
+```sh
+bash scripts/test-videos.sh runs/test-videos
+```
+
+| Output under `runs/test-videos/` | Contents |
+| --- | --- |
+| `markers/demo.mp4` | 107 trials with four camera feeds, independent patches and regions, errors, CPU use and frame timing |
+| `markers/review.html` | Searchable trials, loop controls and slow playback. Keep beside the marker movie and CSVs. |
+| `voxels/demo.mp4` | Voxel reconstruction, persistent ID motion and coverage for the same 107 trials |
+| `fullbody/demo.mp4` | Separate 17-trial comparison of voxel motion and the earlier 15-node body tracker |
+
+For just the full-body comparison, run `python -m sandbox.fullbody_video --out runs/body-video`. To verify an existing movie and chapter index, run `python -m sandbox.verify_video runs/test-videos/markers`. All videos are 1080p30 replays. The timing overlay measures the camera decode and tracking pass. Generated media stays local and is ignored by Git.
 
 ## First run
 
@@ -46,6 +67,12 @@ The demo writes `runs/demo/demo.mp4` from two camera feeds and the engine's curr
 | full | All suites across all modes, deduplicated by simulation, tracking settings and method |
 
 Use `--list` to inspect work before running, `--cases` to select exact case names, and `--modes` to restrict algorithms. Quote names containing brackets. The full suite is a long offline experiment. A job checkpoints after scoring. Resume an interrupted batch with the same commands and `--resume`. Changing the binary, sandbox sources or job list requires a fresh `--out` folder. Completed jobs retain settings, predictions and metrics even if their input videos are evicted. The default 8 GiB cache budget is enforced between jobs and excludes reports and the current render. Use one writer per cache, or pass separate `--cache` directories.
+
+## Independent virtual volume trackers
+
+Include [vvt/volume.hpp](core/include/vvt/volume.hpp) and call `VolumeMarkers::update(time, engine.snapshot())` after processing each camera set. Construct a new marker set for each sequence. Automatic patches and user-specified offsets move independently. Marker rotations are currently invalid. The [next steps](docs/volume-tracking-plan.md) cover registration, placement, confidence and recovery.
+
+Run `python -m sandbox.volume_bench --source runs/voxel-first --out runs/volume-first` after the voxel benchmark below. The [volume marker benchmark](docs/volume-markers.md) tracks five free patches plus five independent regions on the moving person. Open `review.html` to loop any CMU window or `demo.mp4` for the continuous four-camera replay with errors, CPU load and per-frame timings.
 
 ## Voxel volume and motion benchmark
 

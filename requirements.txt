@@ -1,5 +1,8 @@
+# Python lab and test-video generation. See docs/requirements.md for native dependencies.
+# Stereo simulation, geometry, motion references, and scoring
 numpy>=1.24,<2
 opencv-python-headless==4.11.0.86
 scipy>=1.10,<2
+# Plots, fonts, and video overlays
 matplotlib>=3.6,<4
 Pillow>=9.2

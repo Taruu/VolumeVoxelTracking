@@ -1,5 +1,6 @@
 #include "decoder.hpp"
 #include "vvt/spheres.hpp"
+#include "vvt/volume.hpp"
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -105,6 +106,16 @@ int main(int argc, char **argv) try {
   const bool parallelDecode = settings.value("parallel_decode", false);
   const auto &timings = meta.at("timing");
   TrackingEngine engine(rig, config(settings, argv[3]));
+  std::unique_ptr<VolumeMarkers> markers;
+  if (settings.contains("volume_markers")) {
+    if (settings.contains("spheres"))
+      throw std::invalid_argument("Choose one marker model per replay");
+    const auto &vol = settings.at("volume_markers");
+    std::vector<Selection> regions;
+    for (auto &s : vol.at("regions"))
+      regions.push_back({vec(s.at("offset")), s.at("radius")});
+    markers = std::make_unique<VolumeMarkers>(vol.at("automatic").get<size_t>(), regions);
+  }
   std::unique_ptr<FloatingSpheres> spheres;
   SphereSetup calibration;
   if (settings.contains("spheres")) {
@@ -170,11 +181,12 @@ int main(int argc, char **argv) try {
     auto engineCpu = std::clock();
     auto algorithmStart = Clock::now();
     auto result = engine.process(frames);
-    auto sphereStart = Clock::now();
+    auto markerStart = Clock::now();
+    const auto *volume = markers ? &markers->update(frames.time, engine.snapshot()) : nullptr;
     const auto *anchors =
         spheres ? &spheres->update(frames.time, engine.snapshot(), logFit ? &fit : nullptr)
                 : nullptr;
-    double sphereMs = elapsed(sphereStart);
+    double markerMs = elapsed(markerStart);
     double algo = elapsed(algorithmStart), total = elapsed(start);
     auto cpuEnd = std::clock();
     double cpuMs = (cpuEnd - cpu) * 1000. / CLOCKS_PER_SEC;
@@ -209,8 +221,16 @@ int main(int argc, char **argv) try {
                 {"skipped", d.skipped},
                 {"match_pixels", d.matchPixels},
                 {"candidates", d.candidates}};
+    if (volume) {
+      row["marker_ms"] = markerMs;
+      for (const auto &v : *volume) {
+        json marker = serialize(v);
+        marker["support_ids"] = v.voxelIDs;
+        row["volume_markers"].push_back(std::move(marker));
+      }
+    }
     if (anchors) {
-      row["sphere_ms"] = sphereMs;
+      row["sphere_ms"] = markerMs;
       if (logFit)
         row["fit"] = {{"fresh", fit.fresh},
                       {"kept", fit.kept},

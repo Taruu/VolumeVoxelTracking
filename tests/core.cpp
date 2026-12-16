@@ -1,5 +1,6 @@
 #include "../core/src/internal.hpp"
 #include "vvt/spheres.hpp"
+#include "vvt/volume.hpp"
 #include <gtest/gtest.h>
 using namespace vvt;
 TEST(Geometry, RoundTrip) {
@@ -462,4 +463,60 @@ TEST(Spheres, PartialGraphIgnoresUnselectedSurface) {
   }
   graph.excludeDirection[2] = NAN;
   EXPECT_THROW(FloatingSpheres{graph}, std::invalid_argument);
+}
+
+TEST(VolumeMarkers, StableOnUnevenSurfaceAndFollowsTranslation) {
+  VolumeMarkers tracking(1);
+  std::vector<VoxelSnapshot> points;
+  for (int i = 0; i < 12; ++i)
+    points.push_back({points.size(), 0, {.0006 * i * i, .01 * (i % 3), 0}, 1, 0});
+  EXPECT_EQ(tracking.update(0, {})[0].state, State::Lost);
+  auto seed = tracking.update(.1, points)[0];
+  ASSERT_EQ(seed.state, State::Discovered);
+  for (int i = 2; i < 42; ++i)
+    EXPECT_LT(cv::norm(tracking.update(i * .1, points)[0].position - seed.position), 1e-8);
+
+  Vec step(.03, 0, .01);
+  for (auto &v : points) {
+    v.position += step;
+    v.id += 100; // Full ID churn
+  }
+  auto moved = tracking.update(4.2, points)[0];
+  EXPECT_EQ(moved.id, seed.id);
+  EXPECT_EQ(moved.state, State::Tracking);
+  EXPECT_LT(cv::norm(moved.position - seed.position - step), .01);
+  for (auto &v : points)
+    v.age = .1;
+  auto coast = tracking.update(4.3, points)[0];
+  EXPECT_EQ(coast.state, State::Predicted);
+  EXPECT_TRUE(coast.voxelIDs.empty());
+  EXPECT_EQ(tracking.update(4.5, points)[0].state, State::Lost);
+  EXPECT_THROW(tracking.update(4.5, points), std::invalid_argument);
+}
+
+TEST(VolumeMarkers, SelectionsLoseAndRecoverIndependently) {
+  VolumeMarkers tracking(0, {{{-1, 0, 0}, .05}, {{1, 0, 0}, .05}});
+  std::vector<VoxelSnapshot> points;
+  for (double x : {-1., 1.})
+    for (int i = 0; i < 16; ++i)
+      points.push_back(
+          {points.size(), 0, {x, .05 * cos(i * CV_PI / 8), .05 * sin(i * CV_PI / 8)}, 1, 0});
+  auto start = tracking.update(0, points);
+  ASSERT_EQ(start.size(), 2u);
+  EXPECT_EQ(start[1].state, State::Discovered);
+  for (auto &v : points)
+    if (v.position[0] < 0)
+      v.confidence = 0;
+  auto partial = tracking.update(.3, points);
+  EXPECT_EQ(partial[0].state, State::Lost);
+  EXPECT_EQ(partial[1].state, State::Tracking);
+  EXPECT_LT(cv::norm(partial[1].position - start[1].position), 1e-8);
+  for (auto &v : points)
+    v.confidence = 1;
+  auto recovered = tracking.update(.4, points);
+  EXPECT_EQ(recovered[0].state, State::Tracking);
+  EXPECT_EQ(recovered[0].id, start[0].id);
+  EXPECT_EQ(recovered[0].voxelIDs.size(), 16u);
+  EXPECT_THROW(VolumeMarkers(0), std::invalid_argument);
+  EXPECT_THROW(VolumeMarkers(0, {{{0, 0, 0}, NAN}}), std::invalid_argument);
 }

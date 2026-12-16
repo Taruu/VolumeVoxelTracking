@@ -23,7 +23,7 @@ def pct(x):
     return "—" if x is None else f"{x:.1f}%"
 
 
-def view(clouds):
+def view(clouds, bounds=None):
     # Frame the full motion once, so the camera never follows the reconstruction.
     points = np.vstack([v[::6, 1:4] for v in clouds])
     if not len(points):
@@ -33,6 +33,10 @@ def view(clouds):
     basis = np.array([[c, 0, -s], [-s * sp, -cp, -c * sp]])
     depth = np.array([s * cp, sp, c * cp])
     low, high = np.percentile(points @ basis.T, [0.1, 99.9], axis=0)
+    if bounds is not None and len(bounds):
+        projected = np.asarray(bounds) @ basis.T
+        low = np.minimum(low, projected.min(axis=0))
+        high = np.maximum(high, projected.max(axis=0))
     scale = min((np.array([W, H]) - 90) / np.maximum(high - low, 0.5))
 
     def project(p):

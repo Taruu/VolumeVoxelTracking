@@ -1,0 +1,50 @@
+# Project requirements, technology and test data
+
+## Tracking contract
+
+The project tracks motion in a reconstructed 3D volume on a local CPU. The main benchmark measures whether five independent markers follow their original material points. Five additional regions test placement near the hip, knees and feet. The [development plan](volume-tracking-plan.md) covers local six-degree-of-freedom tracking and recovery.
+
+- Supply calibrated, rectified stereo images and strictly increasing timestamps. The benchmark uses two synchronized pairs and starts with an empty room. Coordinates are in metres with +Y up, time in seconds.
+- The C++ engine receives camera pixels, calibration and tracking settings. Only the simulator and offline evaluator can use object labels, reference geometry and CMU joints. Each marker reports its own state and supporting voxel IDs. Read orientation only when the validity flag is set.
+- Keep the measured replay separate from ground-truth scoring and video encoding. Report marker, engine, decode and total wall time, process CPU use, peak memory and missed 30 Hz deadlines. Hardware capture, synchronization and VR delivery are future integration work.
+- Score the same fixed windows even when tracking fails. Keep predicted, lost and unbound markers in the denominator. Preserve the original material reference through occlusions. See [scoring details](volume-markers.md).
+
+## Build and runtime
+
+Use the [Linux installation commands](../README.md#build-on-linux) from the repository root. The following versions describe the tested setup. The Python package ranges are in [requirements.txt](../requirements.txt). Native libraries are installed separately.
+
+| Component | Tested software | Purpose |
+| --- | --- | --- |
+| Host and build | Debian 12 x86-64, GCC 12, C++20, CMake 3.25, Make, Threads | Build the CPU library, replay executable and tests |
+| Native vision | OpenCV 4.6 core, imgproc and calib3d | Stereo reconstruction, spatial association and rigid alignment |
+| Replay | FFmpeg 5 libavformat, libavcodec and libavutil, nlohmann/json | Decode synchronized FFV1 AVI files and read calibration and settings |
+| Python lab | Python 3.11, NumPy 1.24.2, SciPy 1.10.1, opencv-python-headless 4.11.0.86 | Simulate cameras, evaluate reference motion, score geometry and draw overlays |
+| Reports and movies | Pillow 9.4.0, Matplotlib 3.6.3, FFmpeg with libx264, ffprobe | Text, plots, H.264 MP4 encoding, chapter and timestamp checks |
+| Tests | GoogleTest, CTest, Python unittest | Native engine checks and offline harness tests |
+| Review | Local browser with H.264 playback | Search trials, loop short windows and inspect slow motion |
+
+The Python video renderer uses Lato when installed and falls back to Matplotlib's DejaVu Sans. On x86-64 the patch matcher supports SSE2. Use `-DVVT_SCALAR=ON` for a scalar build. The replay benchmark requires no GPU, physical camera or trained model.
+
+The measured system used an Intel Core i5-12450H with logical CPUs 0, 2, 4 and 6 available to timed replay. It used two tracking workers and parallel decoding of the four cameras. Choose a suitable affinity on other machines and keep it consistent across comparisons. CPU percentages describe process time at 30 Hz relative to one logical core. They can exceed 100%.
+
+Allow roughly 15 GiB of free space for one complete run and its shared cache, with extra space for repeated runs. On the development machine the motion files used 101 MiB, the voxel run 3.2 GiB and the marker run about 406 MiB. Cache size varies with the other experiments.
+
+## Test data and provenance
+
+The [CMU Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/) supplies recorded motion. The lab uses the [pinned EntVista BVH conversion](https://huggingface.co/datasets/EntVista/metrixel-cmu-mocap-clean/tree/6fb1a0e673f023f44684fd53aeb695e492aa36d5). The [fetcher](../sandbox/mocap.py) checks SHA-256 digests for the license and recordings. [configs/cmu96.json](../configs/cmu96.json) pins the 96 filenames and checksums. The first run needs HTTPS access to the dataset. Subsequent runs reuse verified files in `runs/mocap/`. Read `runs/mocap/LICENSE.md` for the dataset terms. The repository license covers the project code.
+
+The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+| Primary suite | Trials | Input and evaluation |
+| --- | ---: | --- |
+| Rigid controls | 6 | Stationary and sliding boxes, tumbling prism, orbiting sphere, rotating cylinder and crossing boxes |
+| Interactions | 5 | Stationary, rolling and swiveling chairs, a box push and a ball kick. Prop and chair trajectories are simulated. |
+| CMU-96 | 96 | One two-second window per recording, selected by maximum joint travel before tracking. Includes 73 model passes and 23 model warnings. |
+
+The primary benchmark totals 107 trials and 7,158 active frame sets. The camera images are rendered locally from the motion, geometry and materials. The fixed layout uses a 7 m square room, 90° between pairs, 20 cm stereo baselines, four 640 × 480 streams at 30 Hz and 2.7 cm voxels. Frame 12 follows 12 empty-room sets. The older [122-trial CMU suite](cmu96.md) also varies room size and camera angle. Its results use a separate graph-based tracking protocol.
+
+## Generated files
+
+Run [the test video script](../scripts/test-videos.sh) with the activated Python environment. It builds release, runs tests, creates a fresh voxel baseline, scores both marker sets, generates three movies and verifies each one. The independent [full-body comparison](../sandbox/fullbody_video.py) uses six rigid controls and eleven motion sequences with a 15-node graph. Its 17 chapters are separate from the primary accuracy scores.
+
+Keep the simulator cache in `runs/cache/` for rescoring. Camera inputs, predictions, score tables, video segments, review pages and finished movies stay under `runs/` by default. Give each new run a fresh directory. Version control keeps generator source, settings, checksum lists, tests and documentation. Generated videos and downloaded motion recordings are ignored.

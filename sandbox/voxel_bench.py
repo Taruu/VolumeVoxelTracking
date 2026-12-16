@@ -16,13 +16,17 @@ from .sphere_compute import device
 from .voxel_scenes import plan, prepare
 
 
+def tracking_settings():
+    return DEFAULT["tracking"] | SETTINGS["tracking"] | {"workers": 2, "parallel_decode": True}
+
+
 def replay(root, binary, jobs):
     root.mkdir(parents=True, exist_ok=False)
     CACHE.mkdir(parents=True, exist_ok=True)
     mocap.CLIPS.update(cmu_suite.INDEX)
     mocap.fetch()
     names = plan()
-    tracking = DEFAULT["tracking"] | SETTINGS["tracking"] | {"workers": 2, "parallel_decode": True}
+    tracking = tracking_settings()
     save(root / "tracking.json", tracking)
     manifest = {
         "binary": fingerprint(binary),

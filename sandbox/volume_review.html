@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volume markers • CMU-96</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0e1218;color:#ecf6f6;font:16px/1.45 system-ui;margin:2.5vw}
+header,footer,.tools{display:flex;align-items:center;gap:1em;flex-wrap:wrap}
+h1{font-size:clamp(22px,2.1vw,36px);letter-spacing:-.03em;margin:0 auto 0 0}
+a,b{color:#70e9bd}
+a{text-underline-offset:4px}
+main{display:grid;grid-template-columns:1fr minmax(360px,29%);gap:2vw;margin:1.6em 0}
+video{display:block;width:100%;aspect-ratio:16/9;background:#080a0e}
+aside,.viewer{min-width:0}
+.tools{margin:1em 0}
+select,input,button{background:#18212b;color:inherit;font:inherit;border:1px solid #334656;padding:8px}
+input[type=search]{width:100%}
+input{accent-color:#70e9bd}
+button,.labels{display:grid;grid-template-columns:1fr 4em 4em;text-align:right;align-items:center;width:100%;font-size:14px;font-variant-numeric:tabular-nums;padding:12px}
+button{border:0;border-bottom:1px solid #334656;cursor:pointer}
+button:hover,button[aria-current=true]{background:#263e50;box-shadow:inset 4px 0 #70e9bd}
+button[hidden]{display:none}
+span{text-align:left}
+small{display:block;color:#abc0d1;margin-top:3px}
+.labels,p,footer{color:#abc0d1}
+nav{height:clamp(340px,38vw,72vh);overflow-y:auto}
+@media(max-width:980px){main{grid-template-columns:1fr}nav{height:45vh}}
+</style>
+<header><h1>Volume markers &nbsp; / &nbsp; CMU-96</h1>
+<a href="demo.mp4">Full video</a><a href="groups.csv">Overall scores</a><a href="cases.csv">Trials CSV</a><a href="samples.csv">Marker samples</a></header>
+<main>
+<section class="viewer">
+<video controls playsinline preload="metadata" src="demo.mp4"></video>
+<div class="tools"><label>Speed <select><option value="1">1×</option><option value=".5">½×</option><option value=".25">¼×</option></select></label>
+<label><input type="checkbox" id="loop"> Loop selected trial</label></div>
+<p>Choose a trial to play it. Each CMU recording uses a two-second window. Scores count measured markers within 10 cm of their references.</p>
+<p><b>A</b> tracks five automatically selected voxel patches. <b>B</b> tracks five independently placed regions at the hip, knees and feet. White crosses show offline references. Lost, predicted and unbound samples count as misses.</p>
+</section>
+<aside>
+<input type="search" aria-label="Filter trials" placeholder="Find a recording, action or warning">
+<div class="labels"><span>Trial &amp; movie time</span><strong>A</strong><strong>B</strong></div>
+<nav aria-label="Trial chapters"><!-- chapters --></nav>
+</aside>
+</main>
+<footer>Four virtual cameras · 30 Hz replay · CPU normalized to one logical core</footer>
+<script>
+const video = document.querySelector("video");
+const loop = document.querySelector("#loop");
+const chapters = Array.from(document.querySelectorAll("nav button"));
+let current;
+function select(button) {
+  current?.removeAttribute("aria-current");
+  current = button;
+  current?.setAttribute("aria-current", "true");
+}
+select(chapters[0]);
+for (const button of chapters) button.onclick = () => {
+  select(button);
+  video.currentTime = Number(button.dataset.start);
+  video.play();
+};
+document.querySelector("select").onchange = e => video.playbackRate = Number(e.target.value);
+document.querySelector("input[type=search]").oninput = e => {
+  const filter = e.target.value.toLowerCase().trim();
+  for (const button of chapters) button.hidden = !button.textContent.toLowerCase().includes(filter);
+};
+function tick() {
+  const t = video.currentTime;
+  if (!video.seeking && current && loop.checked) {
+    if (t >= Number(current.dataset.end) || t < Number(current.dataset.start) - .001)
+      video.currentTime = Number(current.dataset.start);
+  } else if (!loop.checked && (!current || t < current.dataset.start || t >= current.dataset.end)) {
+    select(chapters.find(b => t >= b.dataset.start && t < b.dataset.end));
+  }
+  requestAnimationFrame(tick);
+}
+tick();
+</script>
+</html>

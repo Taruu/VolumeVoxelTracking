@@ -5,3 +5,11 @@
 __pycache__/
 *.pyc
 .ruff_cache/
+
+# Generated camera inputs, encoded demos, and downloaded motion recordings
+*.avi
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.bvh

@@ -2,7 +2,7 @@
 
 **First run complete.** The [benchmark guide and measured results](voxel-benchmark.md) cover the 107 trials. The [agent notes](voxel-issues.md) identify replay frames for ID loss, object switches, visibility and slow updates. Start with the kicked ball and seated turn before changing the body solver.
 
-**Next step.** The [virtual body tracking notes](virtual-body-tracking.md) connect the voxel results to the five-point solver. The stationary chair already disrupts acquisition on frame 12. Check the initial hip estimate as well as ID loss during motion.
+**Current work.** The [volume tracking plan](volume-tracking-plan.md) focuses on independent patch identity and local rotation. The [virtual body tracking notes](virtual-body-tracking.md) document the separate graph experiment.
 
 ## One end-to-end run
 

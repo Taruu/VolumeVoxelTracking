@@ -19,8 +19,8 @@ from .sphere_bench import write_table
 from .sphere_video import video_command
 
 
-def table(tag, heading, subhead, labels, rows, note):
-    img = page(tag, heading, "5 TRACKERS    /    30 Hz")
+def table(tag, heading, subhead, labels, rows, note, right="5 TRACKERS    /    30 Hz"):
+    img = page(tag, heading, right)
     title(img, subhead, 48, 188, 29)
     xs = (48, 788, 1170, 1520, 1872)
     for i, label in enumerate(labels):
