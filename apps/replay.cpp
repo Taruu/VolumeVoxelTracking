@@ -101,6 +101,7 @@ int main(int argc, char **argv) try {
   }
   auto settings = read(argv[2]);
   bool useColor = settings.value("use_color", true);
+  const bool logFit = settings.value("fit_diagnostics", false);
   const bool parallelDecode = settings.value("parallel_decode", false);
   const auto &timings = meta.at("timing");
   TrackingEngine engine(rig, config(settings, argv[3]));
@@ -126,6 +127,7 @@ int main(int argc, char **argv) try {
     vox.open(argv[5]);
   }
   FrameSet frames;
+  SphereDiagnostics fit;
   frames.frames.resize(views.size());
   std::vector<cv::Mat> decoded(views.size());
   int n = meta.at("frames");
@@ -169,7 +171,9 @@ int main(int argc, char **argv) try {
     auto algorithmStart = Clock::now();
     auto result = engine.process(frames);
     auto sphereStart = Clock::now();
-    const auto *anchors = spheres ? &spheres->update(frames.time, engine.snapshot()) : nullptr;
+    const auto *anchors =
+        spheres ? &spheres->update(frames.time, engine.snapshot(), logFit ? &fit : nullptr)
+                : nullptr;
     double sphereMs = elapsed(sphereStart);
     double algo = elapsed(algorithmStart), total = elapsed(start);
     auto cpuEnd = std::clock();
@@ -207,6 +211,11 @@ int main(int argc, char **argv) try {
                 {"candidates", d.candidates}};
     if (anchors) {
       row["sphere_ms"] = sphereMs;
+      if (logFit)
+        row["fit"] = {{"fresh", fit.fresh},
+                      {"kept", fit.kept},
+                      {"reset", fit.reset},
+                      {"attempted", fit.attempted}};
       static const char *names[] = {"discovered", "tracking", "predicted", "lost"};
       for (size_t k = 0; k < anchors->size(); k++) {
         auto &a = anchors->at(k);
@@ -215,6 +224,11 @@ int main(int argc, char **argv) try {
                                                      {"state", names[int(a.state)]},
                                                      {"rgb", rgb(a.appearance)},
                                                      {"support", a.support}};
+        if (logFit) {
+          auto &node = row["spheres"][calibration.nodes[k].name];
+          node["weight"] = fit.weight[k];
+          node["residual_m"] = fit.weight[k] > 0 ? json(fit.residual[k]) : json(nullptr);
+        }
       }
     }
     if (argc == 6) {

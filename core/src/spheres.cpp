@@ -1,12 +1,19 @@
 #include "vvt/spheres.hpp"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 namespace vvt {
 namespace {
+constexpr int minSupport = 4;
+constexpr int fitPasses = 8;
 Vec limited(Vec v, double limit) {
   double n = cv::norm(v);
   return n > limit ? v * (limit / n) : v;
+}
+bool usable(const VoxelSnapshot &v) { return v.age == 0 && v.confidence > 0; }
+size_t supported(const std::vector<SpherePose> &poses) {
+  return std::count_if(poses.begin(), poses.end(), [](auto &p) { return p.support >= minSupport; });
 }
 } // namespace
 FloatingSpheres::FloatingSpheres(SphereSetup calibration) : setup(std::move(calibration)) {
@@ -32,24 +39,21 @@ FloatingSpheres::FloatingSpheres(SphereSetup calibration) : setup(std::move(cali
       lengths.push_back(len);
     }
 }
-const std::vector<SpherePose> &FloatingSpheres::update(double time,
-                                                       const std::vector<VoxelSnapshot> &samples) {
+const std::vector<SpherePose> &FloatingSpheres::update(
+    double time, const std::vector<VoxelSnapshot> &samples, SphereDiagnostics *diagnostics) {
   if (!std::isfinite(time) || time <= previous)
     throw std::invalid_argument("Unordered sphere frames");
   double dt = std::min(.15, time - previous);
   previous = time;
-  std::vector<Vec> cloud;
-  std::vector<Appearance> colors;
-  for (auto &v : samples)
-    if (v.age == 0 && v.confidence > 0) {
-      cloud.push_back(v.position);
-      colors.push_back(v.appearance);
-    }
-  const size_t n = poses.size();
-  std::vector<Vec> p(n), sum(n);
-  std::vector<double> weights(n);
-  bool reset = !initialized || time - lastCloud > .55;
-  if (cloud.size() < 15) {
+  const size_t fresh = std::count_if(samples.begin(), samples.end(), usable);
+  if (diagnostics) {
+    *diagnostics = {};
+    diagnostics->fresh = fresh;
+    diagnostics->weight.resize(poses.size());
+    diagnostics->residual.resize(poses.size());
+  }
+  if (fresh < 15) {
+    poorSince = INFINITY;
     for (auto &a : poses) {
       a.support = 0;
       a.state = time - a.last <= .22 ? State::Predicted : State::Lost;
@@ -59,40 +63,116 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
     }
     return poses;
   }
-  // Reacquire from the current extent after a long gap. No scene IDs enter the solver.
+  const bool reset = !initialized || time - lastCloud > .55;
   if (reset) {
-    Vec lo = cloud.front(), hi = lo, refLo = setup.nodes[0].center, refHi = refLo;
-    for (auto q : cloud)
-      for (int k = 0; k < 3; ++k) {
-        lo[k] = std::min(lo[k], q[k]);
-        hi[k] = std::max(hi[k], q[k]);
-      }
-    for (auto &a : setup.nodes)
-      for (int k = 0; k < 3; k++) {
-        refLo[k] = std::min(refLo[k], a.center[k]);
-        refHi[k] = std::max(refHi[k], a.center[k]);
-      }
-    Vec translation = (lo + hi - refLo - refHi) * .5 - setup.extentOffset;
-    for (size_t i = 0; i < n; ++i)
-      poses[i] = {setup.nodes[i].center + translation};
+    if (diagnostics)
+      diagnostics->reset = initialized ? "gap" : "initial";
+    poses = seed(samples, false);
     initialized = true;
+    poorSince = INFINITY;
   }
   lastCloud = time;
+  const double assigned = fit(time, dt, samples, poses, reset, diagnostics);
+
+  // A fresh cloud can keep arriving while the predicted plane rejects the subject.
+  // Leave local dropouts to the normal predictor. Retry only after sustained loss.
+  const size_t n = poses.size();
+  if (supported(poses) * 2 >= n) {
+    poorSince = INFINITY;
+    return poses;
+  }
+  poorSince = std::min(poorSince, time);
+  if (time - poorSince < .10 || time - lastAttempt < .25)
+    return poses;
+
+  lastAttempt = time;
+  auto candidate = seed(samples, true);
+  // Keep the learned color gate even when discarding stale velocities and positions.
+  for (size_t i = 0; i < n; ++i)
+    candidate[i].appearance = poses[i].appearance;
+  SphereDiagnostics trial;
+  if (diagnostics) {
+    diagnostics->attempted = true;
+    trial.attempted = true;
+    trial.fresh = fresh;
+    trial.reset = "recovery";
+    trial.weight.resize(n);
+    trial.residual.resize(n);
+  }
+  // Compare absolute assigned weight, since each fit can retain a different cloud.
+  // Require support across links so isolated patches cannot win on weight alone.
+  const double alternative = fit(time, dt, samples, candidate, true, diagnostics ? &trial : nullptr);
+  size_t links = 0;
+  for (auto [a, b] : setup.links)
+    if (candidate[a].support >= minSupport && candidate[b].support >= minSupport)
+      ++links;
+  if (supported(candidate) * 2 > n && links * 2 >= setup.links.size() && alternative > assigned) {
+    poses = std::move(candidate);
+    poorSince = INFINITY;
+    if (diagnostics)
+      *diagnostics = std::move(trial);
+  }
+  return poses;
+}
+
+std::vector<SpherePose> FloatingSpheres::seed(const std::vector<VoxelSnapshot> &samples,
+                                              bool recovery) const {
+  Vec lo, hi, refLo = setup.nodes.front().center, refHi = refLo;
+  std::vector<double> axis;
+  for (int k = 0; k < 3; ++k) {
+    axis.clear();
+    for (auto &v : samples)
+      if (usable(v))
+        axis.push_back(v.position[k]);
+    // Trim isolated clutter on recovery only. Keep the original acquisition extent.
+    if (recovery) {
+      const auto trim = axis.size() / 10;
+      auto lower = axis.begin() + trim, upper = axis.end() - trim - 1;
+      std::nth_element(axis.begin(), lower, axis.end());
+      std::nth_element(lower + 1, upper, axis.end());
+      lo[k] = *lower;
+      hi[k] = *upper;
+    } else {
+      auto [lower, upper] = std::minmax_element(axis.begin(), axis.end());
+      lo[k] = *lower;
+      hi[k] = *upper;
+    }
+    for (auto &node : setup.nodes) {
+      refLo[k] = std::min(refLo[k], node.center[k]);
+      refHi[k] = std::max(refHi[k], node.center[k]);
+    }
+  }
+  Vec translation = (lo + hi - refLo - refHi) * .5 - setup.extentOffset;
+  std::vector<SpherePose> result;
+  for (auto &node : setup.nodes)
+    result.push_back({node.center + translation});
+  return result;
+}
+
+double FloatingSpheres::fit(double time, double dt, const std::vector<VoxelSnapshot> &samples,
+                            std::vector<SpherePose> &poses, bool reset,
+                            SphereDiagnostics *diagnostics) const {
+  const size_t n = poses.size();
+  std::vector<Vec> p(n), sum(n);
+  std::vector<double> weights(n);
   for (size_t i = 0; i < n; i++)
     p[i] = poses[i].position + limited(poses[i].velocity * dt, .19);
   // For a partial selection, avoid fitting the missing half of the subject
   // to the boundary marker. The plane follows its predicted position.
   const bool partial = setup.excludeDirection.dot(setup.excludeDirection) > .5;
-  if (partial) {
-    size_t kept = 0;
-    for (size_t j = 0; j < cloud.size(); j++) {
-      if ((cloud[j] - p.front()).dot(setup.excludeDirection) > .62 * setup.nodes.front().radius)
-        continue;
-      colors[kept] = colors[j];
-      cloud[kept++] = cloud[j];
-    }
-    cloud.resize(kept);
+  std::vector<Vec> cloud;
+  std::vector<Appearance> colors;
+  for (auto &v : samples) {
+    if (!usable(v))
+      continue;
+    if (partial && (v.position - p.front()).dot(setup.excludeDirection) >
+                       .62 * setup.nodes.front().radius)
+      continue;
+    cloud.push_back(v.position);
+    colors.push_back(v.appearance);
   }
+  if (diagnostics)
+    diagnostics->kept = cloud.size();
   struct Segment {
     int a, b;
     Vec axis;
@@ -100,7 +180,7 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
   };
   std::vector<Segment> segments;
   // Alternate robust point-to-surface fitting with constraints on calibrated rest distances.
-  for (int pass = 0; pass < 8; pass++) {
+  for (int pass = 0; pass < fitPasses; pass++) {
     std::fill(sum.begin(), sum.end(), Vec{});
     std::fill(weights.begin(), weights.end(), 0.);
     segments.clear();
@@ -145,6 +225,11 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
       sum[b] += change * (w * u);
       weights[a] += w * (1 - u);
       weights[b] += w * u;
+      if (diagnostics && pass == fitPasses - 1) {
+        double error = std::abs(dist - radius);
+        diagnostics->residual[a] += error * w * (1 - u);
+        diagnostics->residual[b] += error * w * u;
+      }
     }
     for (size_t i = 0; i < n; ++i)
       p[i] += limited(sum[i] * (.97 / (weights[i] + 2)), .084);
@@ -161,6 +246,10 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
     }
   }
   for (size_t i = 0; i < n; i++) {
+    if (diagnostics && weights[i] > 0) {
+      diagnostics->weight[i] = weights[i];
+      diagnostics->residual[i] /= weights[i];
+    }
     auto &state = poses[i];
     int support = 0;
     Vec rgb{};
@@ -176,10 +265,10 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
       }
       ++support;
     }
-    if (painted >= 4)
+    if (painted >= minSupport)
       state.appearance.observe({cv::Vec3b(rgb * (1. / painted)), true}, .085);
     state.support = support;
-    if (support >= 4) {
+    if (support >= minSupport) {
       state.state = std::isfinite(state.last) ? State::Tracking : State::Discovered;
       if (!reset)
         state.velocity = .42 * state.velocity + .58 * limited((p[i] - state.position) / dt, 3.8);
@@ -190,6 +279,6 @@ const std::vector<SpherePose> &FloatingSpheres::update(double time,
     }
     state.position = p[i];
   }
-  return poses;
+  return std::accumulate(weights.begin(), weights.end(), 0.);
 }
 } // namespace vvt

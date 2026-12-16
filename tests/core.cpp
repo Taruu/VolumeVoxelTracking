@@ -242,6 +242,88 @@ TEST(Spheres, TranslationOcclusionAndReentry) {
   graph.links[0].second = 2;
   EXPECT_THROW(FloatingSpheres{graph}, std::invalid_argument);
 }
+TEST(Spheres, PersistentLossWithFreshCloud) {
+  SphereSetup graph{{{"root", {0, .8, 0}, .06},
+                     {"left", {-.14, .4, 0}, .06},
+                     {"right", {.14, .4, 0}, .06},
+                     {"left_foot", {-.14, 0, 0}, .06},
+                     {"right_foot", {.14, 0, 0}, .06}},
+                    {{0, 1}, {0, 2}, {1, 3}, {2, 4}},
+                    {}};
+  graph.excludeDirection = {0, 1, 0};
+  FloatingSpheres body(graph);
+  std::vector<VoxelSnapshot> points;
+  auto ring = [&](Vec center, int count) {
+    for (int k = 0; k < count; ++k) {
+      double angle = 2 * CV_PI * k / count;
+      Vec offset(.06 * std::cos(angle), 0, .06 * std::sin(angle));
+      points.push_back({points.size(), 0, center + offset, 1, 0});
+    }
+  };
+  for (auto &node : graph.nodes)
+    ring(node.center, 32);
+  SphereDiagnostics fit;
+  ASSERT_EQ(body.update(0, points, &fit).back().state, State::Discovered);
+  EXPECT_STREQ(fit.reset, "initial");
+
+  // One missing foot must not restart the rest of the graph.
+  points.resize(points.size() - 32);
+  for (int frame = 1; frame <= 12; ++frame) {
+    auto &poses = body.update(frame / 30., points, &fit);
+    EXPECT_FALSE(fit.attempted);
+    for (size_t i = 0; i < 4; ++i) {
+      EXPECT_EQ(poses[i].state, State::Tracking);
+      EXPECT_LT(cv::norm(poses[i].position - graph.nodes[i].center), .03);
+    }
+  }
+  EXPECT_EQ(body.update(13 / 30., points).back().state, State::Lost);
+
+  // A compact distractor keeps the cloud fresh, but cannot support a graph.
+  points.clear();
+  ring({-1, 1.5, 0}, 16);
+  int attempts = 0;
+  double lastAttempt = -INFINITY;
+  for (int frame = 14; frame < 33; ++frame) {
+    double time = frame / 30.;
+    for (auto &pose : body.update(time, points, &fit))
+      EXPECT_EQ(pose.support, 0);
+    EXPECT_EQ(fit.fresh, 16u);
+    EXPECT_EQ(fit.kept, 0u);
+    EXPECT_STREQ(fit.reset, "none");
+    if (fit.attempted) {
+      EXPECT_GE(time - 14 / 30., .10);
+      EXPECT_GE(time - lastAttempt, .25);
+      lastAttempt = time;
+      ++attempts;
+    }
+  }
+  EXPECT_GE(attempts, 2);
+
+  // All surfaces now lie above the stale plane. Keep the distractor in view.
+  Vec shift(1, 1, .2);
+  for (auto &node : graph.nodes)
+    ring(node.center + shift, 32);
+  int recoveries = 0;
+  for (int frame = 33; frame < 48; ++frame) {
+    body.update(frame / 30., points, &fit);
+    if (fit.attempted) {
+      EXPECT_GE(frame / 30. - lastAttempt, .25);
+      EXPECT_STREQ(fit.reset, "recovery");
+      EXPECT_GT(fit.kept, 0u);
+      for (size_t i = 0; i < graph.nodes.size(); ++i) {
+        EXPECT_GT(fit.weight.at(i), 0);
+        EXPECT_LT(fit.residual.at(i), .02);
+      }
+      ++recoveries;
+    }
+  }
+  EXPECT_EQ(recoveries, 1);
+  auto &back = body.update(48 / 30., points);
+  for (size_t i = 0; i < back.size(); ++i) {
+    EXPECT_EQ(back[i].state, State::Tracking);
+    EXPECT_LT(cv::norm(back[i].position - graph.nodes[i].center - shift), .03);
+  }
+}
 TEST(Color, StereoAppearanceAndFallback) {
   TrackingEngine engine(testRig());
   engine.process(blank(0));

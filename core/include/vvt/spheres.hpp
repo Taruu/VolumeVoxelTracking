@@ -20,6 +20,12 @@ struct SpherePose {
   State state = State::Lost;
   Appearance appearance{};
 };
+struct SphereDiagnostics {
+  size_t fresh = 0, kept = 0;
+  const char *reset = "none";
+  bool attempted = false;
+  std::vector<double> weight, residual; // Last assignment, mean absolute surface error in metres.
+};
 // Shape-agnostic marker graph. All placements and connectivity are supplied at calibration.
 class FloatingSpheres {
   SphereSetup setup;
@@ -27,11 +33,17 @@ class FloatingSpheres {
   std::vector<double> lengths;
   double previous = -INFINITY;
   double lastCloud = -INFINITY;
+  double poorSince = INFINITY, lastAttempt = -INFINITY;
   bool initialized = false;
+
+  std::vector<SpherePose> seed(const std::vector<VoxelSnapshot> &samples, bool recovery) const;
+  double fit(double time, double dt, const std::vector<VoxelSnapshot> &samples,
+             std::vector<SpherePose> &poses, bool reset, SphereDiagnostics *diagnostics) const;
 
 public:
   explicit FloatingSpheres(SphereSetup calibration);
   const std::vector<SpherePose> &update(double time,
-                                        const std::vector<VoxelSnapshot> &observations);
+                                        const std::vector<VoxelSnapshot> &observations,
+                                        SphereDiagnostics *diagnostics = nullptr);
 };
 } // namespace vvt
