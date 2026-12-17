@@ -1,4 +1,4 @@
-"""Audit protected material, timing, drift, and the V6 promotion criteria."""
+"""Audit protected material, timing, drift, and promotion criteria for V6 through V8."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -357,9 +357,9 @@ def gate(root, passes):
         check(k + " final half second", m[k + "_last_pct"], 75)
         check(k + " drift recall", m[k + "_drift_recall_pct"], 70)
         check(k + " false recovery", m[k + "_false_recovery_pct"], 25, "<")
-        if candidate == "v7":
+        if candidate in ("v7", "v8"):
             # Preserve the V6 milestone against the published V5.6 counts
-            # even though that tracker is outside the three-way V7 replay.
+            # even though that tracker is outside the three-way replay.
             if m[k + "_samples"] != 32585:
                 raise ValueError("Movement denominator changed")
             old = {"patch": 897, "body": 650}[k]
@@ -369,7 +369,7 @@ def gate(root, passes):
                 for r in rows(root / "surface/placed/v5_6/samples.csv")
             )
         check(k + " incorrect updates", m[k + "_wrong_updates"], 0.4 * old, "<=")
-    if candidate == "v7":
+    if candidate in ("v7", "v8"):
         from .volume_precision import audit as audit_precision
 
         table, feet = audit_precision(root)
@@ -389,6 +389,38 @@ def gate(root, passes):
                 for metric in ("drift_precision_pct", "admission_precision_pct"):
                     check(
                         f"{suite} {group} {metric}",
+                        values[candidate][metric],
+                        values[baseline][metric],
+                        ">",
+                    )
+                if candidate == "v8":
+                    for metric, direction in (("drift_recall_pct", ">"), ("wrong_admissions", "<")):
+                        check(
+                            f"{suite} {group} {metric}",
+                            values[candidate][metric],
+                            values[baseline][metric],
+                            direction,
+                        )
+                    # Preserve zero as an explicit count, never a successful
+                    # rate estimate when no returns were confirmed.
+                    check(
+                        f"{suite} {group} wrong returns",
+                        values[candidate]["false_returns"],
+                        values[baseline]["false_returns"],
+                        "<=",
+                    )
+        if candidate == "v8":
+            for split, group in (
+                ("endurance", "patch"),
+                ("long_cmu", "patch"),
+                ("long_cmu", "body"),
+            ):
+                values = {
+                    r["tracker"]: r for r in table if r["split"] == split and r["group"] == group
+                }
+                for metric in ("within10_pct", "final_pct"):
+                    check(
+                        f"{split} {group} {metric}",
                         values[candidate][metric],
                         values[baseline][metric],
                         ">",

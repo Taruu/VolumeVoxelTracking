@@ -5,7 +5,8 @@ candidate=${VOLUME_CANDIDATE:-v6}
 case "$candidate" in
     v6) modes=(v1 v5_6 v6) ;;
     v7) modes=(v1 v6 v7) ;;
-    *) echo "Choose v6 or v7" >&2; exit 2 ;;
+    v8) modes=(v1 v7 v8) ;;
+    *) echo "Choose v6, v7 or v8" >&2; exit 2 ;;
 esac
 out=${1:-runs/volume-$candidate}
 source_dir=${2:-"$out/voxels"}
@@ -45,7 +46,7 @@ python -m sandbox.volume_placement --stage score --source "$source_dir" --out "$
 python -m sandbox.volume_v6_report "$out" --passes "$passes"
 if [[ "$candidate" == v7 ]]; then
     python -m sandbox.volume_calibration_controls "$out" --binary "$binary" --jobs "$jobs"
-else
+elif [[ "$candidate" == v6 ]]; then
     python -m sandbox.volume_experiments "$out" --source "$source_dir" --binary "$binary" --jobs "$jobs"
     python -m sandbox.volume_regressions "$out" --binary "$binary" --jobs "$jobs"
 fi

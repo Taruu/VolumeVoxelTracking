@@ -21,6 +21,7 @@ MEMORY = ("v1", "v4", "v5")
 COOPERATIVE = ("v1", "v5", "v5_6")
 MATERIAL = ("v1", "v5_6", "v6")
 PRECISION = ("v1", "v6", "v7")
+CONTINUITY = ("v1", "v7", "v8")
 POLICIES = ("v6_independent", "v6", "v6_output", "v6_persistent")
 LINK_TEST = COOPERATIVE + ("v5_local",)
 STAGES = MEMORY + ("v5_1", "v5_2", "v5_3", "v5_4")
@@ -28,6 +29,8 @@ SUITES = ("original", "calibrated", "stress")
 
 
 def compared_modes(root):
+    if any((root / s / "v8/manifest.json").is_file() for s in ("original", "placed", "diagnostic")):
+        return CONTINUITY
     if any((root / s / "v7/manifest.json").is_file() for s in ("original", "placed", "diagnostic")):
         return PRECISION
     if any((root / s / "v6/manifest.json").is_file() for s in ("original", "placed", "diagnostic")):
@@ -92,6 +95,7 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
         "links": LINK_TEST,
         "material": MATERIAL,
         "precision": PRECISION,
+        "continuity": CONTINUITY,
         "policies": POLICIES,
     }
     shared = mode in comparisons
@@ -223,7 +227,9 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate", choices=("v3", "v4", "v5", "v5_6", "v6", "v7"), default="v3")
+    parser.add_argument(
+        "--candidate", choices=("v3", "v4", "v5", "v5_6", "v6", "v7", "v8"), default="v3"
+    )
     parser.add_argument("--passes", type=int, choices=(1, 3), default=3)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--original", type=Path, default=ROOT / "runs/voxel-v1")
@@ -251,6 +257,7 @@ def main():
                 "v5_6": "cooperative",
                 "v6": "material",
                 "v7": "precision",
+                "v8": "continuity",
             }[args.candidate]
             replay(getattr(args, suite), root, args.binary, suite, mode, repeat)
 

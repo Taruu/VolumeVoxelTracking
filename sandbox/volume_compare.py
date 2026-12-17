@@ -90,7 +90,10 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
         "| Suite | Mode | Trials | Patches | Body regions | Last ½ s patches | Last ½ s regions |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
     ]
-    if "v6" in groups["original", "all"] and (root.parent / "gates.csv").exists():
+    if (
+        any(m in groups["original", "all"] for m in ("v6", "v8"))
+        and (root.parent / "gates.csv").exists()
+    ):
         checks = list(rows(root.parent / "gates.csv"))
         passed = sum(r["passed"] == "True" for r in checks)
         text[4:4] = [
@@ -173,7 +176,7 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
                 f"With expanded recovery and confirmation disabled, {candidate.upper().replace('_6', '.6')} measured {result[SCORES[0]]:.2f}% of patches and {result[SCORES[1]]:.2f}% of regions within 10 cm. The recovery control contributes accuracy only.",
             ]
         )
-    if candidate in ("v4", "v5", "v5_6", "v6", "v7"):
+    if candidate in ("v4", "v5", "v5_6", "v6", "v7", "v8"):
         text.extend(
             [
                 "",
@@ -232,9 +235,9 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
             "[Full failure list](failures.csv) · [Trial selector](review.html) · [Matched stress pairs](controls.csv)",
             "",
             f"{candidate.upper()} estimates rotation on observable patches. The comparison keeps the original marker selections."
-            if candidate in ("v6", "v7")
+            if candidate in ("v6", "v7", "v8")
             else f"{candidate.upper().replace('_6', '.6')} estimates position only. The comparison keeps the original marker selections."
-            if candidate in ("v4", "v5", "v5_6", "v6", "v7")
+            if candidate in ("v4", "v5", "v5_6", "v6", "v7", "v8")
             else "V3 rotation validity is an experimental estimate. The uniform cylinder has no observable axial reference. Its reported valid fraction is "
             + f"{cases['stress', 'v3', 'spin_uniform']['patch_rotation_valid_pct']:.2f}%.",
         ]
@@ -531,7 +534,7 @@ def cards(groups, times, drift_rows):
         header,
         list(quality("stress", "all")),
         f"{tracker.upper()} uses local rotation only with sufficient geometry and appearance evidence."
-        if tracker in ("v6", "v7")
+        if tracker in ("v6", "v7", "v8")
         else f"{tracker.upper().replace('_6', '.6')} estimates position only. The uniform cylinder tests material drift when axial spin is ambiguous."
         if guarded
         else "Rotation is experimental. Uniform cylinders have no observable spin reference.",
@@ -610,6 +613,8 @@ def precision_cards(root, suite):
     def pct(value):
         return f"{float(value):.1f}%" if value else "—"
 
+    modes = compared_modes(root)[1:]
+    heading = " AND ".join(m.upper() for m in modes) + "    /    30 Hz"
     data = [
         r
         for r in rows(root.parent / "precision.csv")
@@ -635,9 +640,62 @@ def precision_cards(root, suite):
                 for r in data
             ],
             "An alarm is correct when the measured position is over 10 cm from its bound target.",
-            right="V6 AND V7    /    30 Hz",
+            right=heading,
         ),
     )
+    if "v8" in modes:
+        yield (
+            "Continuity",
+            table(
+                f"{suite.upper()}    /    CONTINUITY",
+                "Wrong admissions and confirmed returns",
+                "Cells are newly learned after initialization. Wrong returns include confirmations with no bound target.",
+                ("SET", "WRONG CELLS", "WRONG RETURNS", "ALL RETURNS", "LOST"),
+                [
+                    [
+                        r["tracker"].upper()
+                        + "   /   "
+                        + ("Patches" if r["group"] == "patch" else "Named"),
+                        f"{int(r['wrong_admissions']):,}",
+                        r["false_returns"],
+                        r["returns"],
+                        pct(r["lost_pct"]),
+                    ]
+                    for r in data
+                ],
+                "A tracker with zero returns has an unknown false recovery rate.",
+                right=heading,
+            ),
+        )
+        if suite in ("calibrated", "diagnostic"):
+            split = "endurance" if suite == "diagnostic" else "long_cmu"
+            long_rows = [r for r in rows(root.parent / "precision.csv") if r["split"] == split]
+            yield (
+                "Endurance",
+                table(
+                    "SIX LONG RECORDINGS    /    "
+                    + ("COMPACT VOLUMES" if suite == "diagnostic" else "CMU STRESS"),
+                    "How well does attachment last?",
+                    "Each trial lasts 15 to 30 seconds."
+                    if suite == "diagnostic"
+                    else "These six-second clips belong to the stress suite.",
+                    ("SET", "WITHIN 10 CM", "LAST ½ s", "LOST", "ALARM RECALL"),
+                    [
+                        [
+                            r["tracker"].upper()
+                            + "   /   "
+                            + ("Patches" if r["group"] == "patch" else "Named"),
+                            pct(r["within10_pct"]),
+                            pct(r["final_pct"]),
+                            pct(r["lost_pct"]),
+                            pct(r["drift_recall_pct"]),
+                        ]
+                        for r in long_rows
+                    ],
+                    "Accuracy includes all misses. Alarm recall uses incorrect bound measurements only.",
+                    right=heading,
+                ),
+            )
     if suite == "calibrated":
         feet = [r for r in rows(root.parent / "feet.csv") if r["split"] == "all"]
         scores = {(r["tracker"], r["role"], r["phase"]): r["within10_pct"] for r in feet}
@@ -657,7 +715,7 @@ def precision_cards(root, suite):
                         ],
                     ]
                     for role in ("left_foot", "right_foot")
-                    for m in ("v6", "v7")
+                    for m in compared_modes(root)[1:]
                 ],
                 "Unmeasured and unbound positions remain misses. Only recorded action frames enter the calibrated score.",
                 right="WITHIN 10 CM    /    30 Hz",

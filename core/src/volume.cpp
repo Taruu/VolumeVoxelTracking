@@ -63,7 +63,8 @@ void VolumeMarkers::initialize(const Cloud &cloud) {
     hi = std::max(hi, v->position[1]);
   }
   center /= double(cloud.size());
-  // Start centrally, then spread over the volume. Reject isolated stereo points.
+  // Start centrally, then spread over the volume. Reject isolated stereo
+  // points.
   std::vector<double> separation(cloud.size(), INFINITY);
   for (size_t i = 0; i < automatic; ++i) {
     std::vector<size_t> order;
@@ -116,7 +117,8 @@ void VolumeMarkers::initialize(const Cloud &cloud) {
     }
     return;
   }
-  // Locate the standing calibration once using the upper band, away from low clutter.
+  // Locate the standing calibration once using the upper band, away from low
+  // clutter.
   Vec upper{};
   int count = 0;
   for (auto v : cloud)
@@ -176,6 +178,8 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
     initialize(cloud);
     initialized = true;
   }
+  if (eighth())
+    registerEnvelope(cloud, time, first);
   const bool enhanced = options.mode != VolumeMode::V1;
   const bool guarded = memory || options.mode == VolumeMode::V4;
   bool standing = calibration == CalibrationState::Collecting;
@@ -310,6 +314,26 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
           patch.evidence.registrationMs = ms;
       }
     }
+    if (eighth() && envelope.valid && patch.anchor && !newSeed && !placing) {
+      // Return to the immutable material coordinate even after a partial turn.
+      Vec candidate = envelope.center + envelope.axes * *patch.anchor;
+      int count = 0;
+      for (auto v : cloud) {
+        if (cv::norm(v->position - candidate) <= patch.radius &&
+            patch.seed.difference(v->appearance) < .25 && ++count >= minPoints)
+          break;
+      }
+      if (count >= minPoints) {
+        patch.evidence.anchorResidual = cv::norm(point - candidate);
+        point = candidate;
+        patch.evidence.rigidSupport = true;
+        score = std::max(score, .65);
+        // Local rotation was fitted at the free hypothesis, not this position.
+        m.rotationValid = false;
+        m.angularVelocity = {};
+        patch.evidence.rotationObserved = false;
+      }
+    }
     Cloud support;
     Vec rgb{};
     int painted = 0;
@@ -318,7 +342,8 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
           m.appearance.difference(v->appearance) > .48)
         continue;
       if (enhanced && region && standing) {
-        // Assign shared support to the closer selection during calibration only.
+        // Assign shared support to the closer selection during calibration
+        // only.
         bool closer = false;
         for (size_t j = automatic; j < markers.size(); ++j)
           if (j != i &&
@@ -343,6 +368,19 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
       }
     }
     bool accepted = patch.samples.size() >= minPoints && score > 0;
+    if (eighth() && patch.interrupted && accepted && options.recovery && !placing && !newSeed &&
+        !patch.evidence.rigidSupport) {
+      // Spatial continuity alone cannot validate a return on a broad
+      // surface. Require a stronger lead if the last attachment was suspect.
+      auto &ev = patch.evidence;
+      double margin = ev.alternateCost - ev.bestCost;
+      if ((patch.extent > .4 && patch.memory.suspicion > .55 && ev.original < .80) ||
+          (ev.hypotheses > 1 && margin < .10 && ev.original < .68) ||
+          (ev.views == 1 && ev.original < .70)) {
+        accepted = false;
+        ev.returnRejected = true;
+      }
+    }
     if (enhanced && patch.interrupted && options.recovery && !newSeed && !placing) {
       if (!accepted)
         patch.confirm = 0;
@@ -465,6 +503,8 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
       if (enhanced) {
         if (newSeed) {
           patch.seed = m.appearance;
+          if (eighth() && first && envelope.valid)
+            patch.anchor = envelope.axes.t() * (point - envelope.center);
           patch.initialBias = patch.bias;
           patch.original = memory ? patch.memory.working : capture(support, point);
           patch.recent = patch.original;
@@ -495,6 +535,8 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
     } else {
       patch.samples.clear();
       patch.memory.consistent = 0;
+      patch.memory.averaging = false;
+      patch.memory.peakRisk = 0;
       patch.memory.observed.clear();
       patch.memory.earlier.clear();
       patch.interrupted = true;

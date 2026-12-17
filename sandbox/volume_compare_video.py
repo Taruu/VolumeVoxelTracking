@@ -72,6 +72,8 @@ def layout(number, suite, case, label, modes):
         middle, last = "V5.6    /    Cooperative", "V6    /    Protected memory"
     if "v7" in modes:
         middle, last = "V6    /    Protected memory", "V7    /    Verified admission"
+    if "v8" in modes:
+        middle, last = "V7    /    Verified admission", "V8    /    Temporal evidence"
     for k, (x, label) in enumerate(zip(XS, ("V1    /    Centroid", middle, last), strict=True)):
         title(img, label, x, 140, 26, STYLE[k], True)
         cv.line(img, (x, 184), (x + W, 184), STYLE[k], 3)
@@ -158,6 +160,10 @@ def panel(img, x, board, project, row, data, case, history=None, voxels=None):
                 width = round(74 * detail["drift_risk"])
                 if width:
                     cv.line(img, (x0, y), (x0 + width, y), BLUE, 2)
+        if "rigid_support" in details[0]:
+            rigid = sum(d["rigid_support"] for d in details)
+            held = sum(d["return_rejected"] for d in details)
+            description = f"Cells {cells}   Added {added}   Off ref. {blocked}   Anchors {rigid}   Held {held}"
         value(
             img,
             x,

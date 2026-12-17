@@ -4,7 +4,7 @@
 #include <optional>
 
 namespace vvt {
-enum class VolumeMode { V1, V2, V3, V4, V5, V6, V7 };
+enum class VolumeMode { V1, V2, V3, V4, V5, V6, V7, V8 };
 enum class PeerPolicy { Independent, Search, Output, Persistent };
 enum class MaterialState { Trusted, Uncertain, Predicting, Searching, Confirming };
 enum class CalibrationState { Disabled, Collecting, Accepted, Rejected };
@@ -14,7 +14,8 @@ struct MarkerOptions {
   bool recovery = true;
   // Optional one-time picks from the first fresh cloud. Null means unavailable.
   std::vector<std::optional<uint64_t>> regionVoxels{};
-  // Cumulative V5 experiments: memory, local motion, recovery, cameras, calibration, cooperation.
+  // Cumulative V5 experiments: memory, local motion, recovery, cameras,
+  // calibration, cooperation.
   int stage = 5;
   bool cooperation = true; // Stage six ablation: keep voxel admission, disable links.
   int experiment = 6;
@@ -32,7 +33,8 @@ struct VolumeEvidence {
   std::vector<uint64_t> neighbors;
   Vec correction{};
   MaterialState materialState = MaterialState::Searching;
-  double driftRisk = 0;
+  bool rigidSupport = false, returnRejected = false;
+  double driftRisk = 0, anchorResidual = 0;
   int referenceRejected = 0;
   double idAgreement = 0, identity = 0, recovery = 0, measurement = 0, uncertainty = 1, trend = 0;
   bool rollback = false, rotationObserved = false;
@@ -43,7 +45,8 @@ struct VolumeEvidence {
   double agreement = 0, original = 0, rawConfidence = 0, extent = 0, elapsed = 0;
 };
 
-// Independent selections are offsets from the initial cloud location in world-axis metres.
+// Independent selections are offsets from the initial cloud location in
+// world-axis metres.
 class VolumeMarkers {
   using Cloud = std::vector<const VoxelSnapshot *>;
   struct Feature {
@@ -84,6 +87,9 @@ class VolumeMarkers {
     Mat orientation = Mat::eye();
     std::vector<Hypothesis> hypotheses;
     int consistent = 0;
+    std::array<double, 9> averages{};
+    double peakRisk = 0;
+    bool averaging = false;
     double age = 0;
   };
   struct Patch {
@@ -94,6 +100,7 @@ class VolumeMarkers {
     Template original, recent;
     Appearance seed;
     std::deque<History> history;
+    std::optional<Vec> anchor;
     Vec pending{}, calibrated{}, pendingStep{}, initialBias{};
     double extent = .85;
     VolumeEvidence evidence;
@@ -126,7 +133,17 @@ class VolumeMarkers {
   bool protect(Patch &p, VirtualTracker &m, Vec point, double score, double time);
   void checkpoint(Patch &p, VirtualTracker &m, double time);
   void pyramid(const FrameSet &frames);
-  bool seventh() const { return options.mode == VolumeMode::V7; }
+  struct Envelope {
+    Vec center{}, span{};
+    Mat axes = Mat::eye();
+    double last = -INFINITY;
+    bool valid = false;
+  };
+  Envelope envelope;
+  void registerEnvelope(const Cloud &cloud, double time, bool first);
+  static double temporalRisk(Patch &p, bool region, double score);
+  bool eighth() const { return options.mode == VolumeMode::V8; }
+  bool seventh() const { return eighth() || options.mode == VolumeMode::V7; }
   static double alarm(const Patch &p, bool region, double score);
   bool sixth(int stage = 1) const {
     return (seventh() || options.mode == VolumeMode::V6) && options.experiment >= stage;

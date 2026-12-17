@@ -4,7 +4,17 @@
 
 [V4 results and surface placement](volume-v4.md) · [V2 comparison and reproducible protocol](volume-v2.md) · [V1 baseline](volume-markers.md) · [Requirements and data](requirements.md) · [Original voxel tests](voxel-benchmark.md)
 
-## V7 status and next tests
+## V8 status and next tests
+
+[V8 results and reproduction](volume-v8.md) cover three passes over 369 trials. The long compact-object score rose from 23.20% to 90.79%. Movement drift recall increased for both sets and wrong admissions fell across all suites. V8 passed 57 of 71 checks. Keep V1 as the default.
+
+1. Test orientation observability on spheres, cylinders and rounded boxes. The compact fit activated during 89 of 95 wrong samples on the orbiting sphere. Compare translation-only and rotation-aware anchors on identical inputs.
+2. Recover named selections after interruption. V8 confirmed none in the benchmark. Measure candidate survival through local matching, the ambiguity check and final confirmation, with a positive control for each set.
+3. Inspect long CMU patch losses on dance and balance. Compare the tighter learning radius with the temporal alarm separately at matched rates of correct admissions. Check the right foot and knee outcomes alongside both final half-seconds.
+4. Evaluate drift precision at matched recall on new subjects. Calibrate compact rigid motion separately from articulated motion. Keep unbound returns visible and retain the current miss denominator.
+5. Profile the worst noisy-camera frames. V8 met all P95 thresholds but the slowest decode-and-track frame took 93.07 ms.
+
+## V7 history
 
 [V7 results and reproduction](volume-v7.md) cover the same 369 trials and a separate four-way calibration replay. Locally supported standing selection raised action accuracy from 55.03% to 92.96% for the left foot and from 84.07% to 94.50% for the right. Admission and drift warning precision improved for both sets on first-frame movement. Automatic movement accuracy and recall declined. V7 passed 43 of 53 checks and stays opt-in.
 

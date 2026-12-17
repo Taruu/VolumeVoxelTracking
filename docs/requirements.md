@@ -9,13 +9,15 @@ The project tracks motion in a reconstructed 3D volume on a local CPU. The match
 - Keep the measured replay separate from ground-truth scoring and video encoding. Report marker, engine, decode and total wall time, process CPU use, peak memory and missed 30 Hz deadlines. Hardware capture, synchronization and VR delivery are future integration work.
 - Score the same fixed windows even when tracking fails. Keep predicted, lost and unbound markers in the denominator. Preserve the original material reference through occlusions. See [scoring details](volume-markers.md).
 
-## V6 and V7 comparison requirements
+## V6 through V8 comparison requirements
 
 The [V6 experiments](volume-v6.md) use the existing toolchain. Pass the original grayscale camera frames to enable image correspondence. Missing views must be empty and available views must share the rig dimensions and timestamp. V6 uses the original image, half resolution and quarter resolution. Orientation is meaningful only on frames with a valid rotation flag.
 
 The 40 extra trials use deterministic synthetic primitives, textures, motion and camera faults. They require no new motion downloads. The 101 movement tests reuse the original camera inputs. Keep the 228 standard, 101 movement and 40 diagnostic trials separate when reporting accuracy. Use the same binary and logical CPUs across all three timed passes and defer video rendering until the measurements finish. Leave additional space for lossless camera streams, per-marker CSVs and three sets of 1080p video segments.
 
 [V7](volume-v7.md) uses the same cameras, simulator, recordings and dependencies. Runtime drift estimates use fixed coefficients in C++. Reproducing the fit requires the V6 movement and standing `samples.csv` files and the existing Python environment with SciPy. Fit only on odd-numbered CMU subjects. Report even-numbered subjects separately. Keep simulator material labels and positional errors in offline evaluation. Use the measured executable for the four-way calibration replay so its two reference variants can be checked against the main run.
+
+[V8](volume-v8.md) uses the same native libraries, camera inputs and scoring rules. Reproducing the temporal risk fit uses the V7 movement and calibrated sample tables and the existing Python environment. Inference uses the coefficients compiled into the C++ engine. Use consistent component IDs within each fresh cloud. The optional rotating frame checks for a dominant component, stable extents and multiple observed faces. Report the six CMU stress windows separately from the six synthetic endurance recordings.
 
 ## Build and runtime
 

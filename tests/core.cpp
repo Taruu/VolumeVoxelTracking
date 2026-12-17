@@ -1048,3 +1048,89 @@ TEST(VolumeMarkers, AdmissionRejectsRepeatedUnanchoredMaterialEvenWithFreshIds) 
   EXPECT_TRUE(rejected);
   EXPECT_TRUE(replaced);
 }
+
+TEST(VolumeMarkers, ContinuityTracksACompleteTurnAcrossReplacementIds) {
+  // Synthetic faces without any simulator object identity or camera motion.
+  std::vector<VoxelSnapshot> block;
+  for (int axis = 0; axis < 3; ++axis)
+    for (int sign : {-1, 1})
+      for (int a = -4; a <= 4; ++a)
+        for (int b = -4; b <= 4; ++b) {
+          Vec point{};
+          point[axis] = sign;
+          point[(axis + 1) % 3] = a / 5.;
+          point[(axis + 2) % 3] = b / 5.;
+          block.push_back({block.size() + 1, 1, point.mul(Vec(.17, .14, .12)), 1, 0,
+                           {{110, 75, 120}, true}});
+        }
+  VolumeMarkers tracking(2, {}, {VolumeMode::V8});
+  auto initial = tracking.update(0, block);
+  for (int frame = 1; frame <= 180; ++frame) {
+    auto cloud = block;
+    Mat rotation;
+    cv::Rodrigues(Vec(0, frame * CV_PI / 90, 0), rotation);
+    Vec offset(.07 * std::sin(frame * .1), .06, 0);
+    for (auto &v : cloud) {
+      v.position = rotation * v.position + offset;
+      v.id += frame * 1000;
+    }
+    const auto &markers = tracking.update(frame / 30., cloud);
+    for (size_t j = 0; j < markers.size(); ++j) {
+      ASSERT_TRUE(tracking.evidence(j).rigidSupport) << frame;
+      EXPECT_EQ(markers[j].state, State::Tracking);
+      EXPECT_LT(cv::norm(markers[j].position - rotation * initial[j].position - offset), .015);
+    }
+  }
+  tracking.update(181 / 30., {});
+  EXPECT_FALSE(tracking.evidence(0).rigidSupport);
+  for (auto &v : block)
+    v.group = v.position[0] > 0 ? 1 : 2;
+  tracking.update(182 / 30., block);
+  EXPECT_FALSE(tracking.evidence(0).rigidSupport);
+}
+
+TEST(VolumeMarkers, ContinuityRequiresFreshConfirmationForBothSets) {
+  auto cloud = patchCloud();
+  MarkerOptions options{VolumeMode::V8};
+  options.regionVoxels = {cloud.front().id};
+  VolumeMarkers t(1, {{{}, .09}}, options);
+  t.update(0, cloud);
+  for (int frame = 1; frame <= 12; ++frame)
+    t.update(frame / 30., {});
+  for (int frame = 13; frame <= 22; ++frame) {
+    const auto &markers = t.update(frame / 30., frame == 15 ? std::vector<VoxelSnapshot>{} : cloud);
+    for (size_t j = 0; j < markers.size(); ++j) {
+      EXPECT_EQ(markers[j].state, frame < 20 ? State::Lost : State::Tracking);
+      EXPECT_EQ(t.recovered(j), frame == 20);
+      EXPECT_FALSE(t.evidence(j).updated);
+      EXPECT_GE(t.evidence(j).driftRisk, 0.);
+      EXPECT_LE(t.evidence(j).driftRisk, 1.);
+    }
+  }
+}
+
+TEST(VolumeMarkers, ContinuityAllowsProvisionalSupportOutsideTheLearningRadius) {
+  auto cloud = patchCloud();
+  MarkerOptions options{VolumeMode::V8};
+  options.regionVoxels = {cloud.front().id};
+  VolumeMarkers tracking(0, {{{}, .16}}, options);
+  for (auto &v : cloud)
+    v.appearance = cloud.front().appearance;
+  auto extra = cloud.front();
+  extra.position[0] += .125;
+  extra.id = 99;
+  cloud.push_back(extra);
+  tracking.update(0, cloud);
+  cloud.back().id = 100;
+  bool provisional = false;
+  for (int j = 1; j <= 20; ++j) {
+    auto m = tracking.update(j / 30., cloud)[0];
+    const auto &ev = tracking.evidence(0);
+    if (cv::norm(cloud.back().position - m.position) > .095) {
+      provisional |= ev.referenceRejected && std::count(m.voxelIDs.begin(), m.voxelIDs.end(), 100);
+      EXPECT_EQ(std::count(ev.learned.begin(), ev.learned.end(), 100), 0);
+    }
+    EXPECT_FALSE(ev.drift && ev.updated);
+  }
+  EXPECT_TRUE(provisional);
+}

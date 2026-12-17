@@ -6,12 +6,22 @@ from .sphere_bench import write_table
 from .volume_compare import rows
 from .volume_confidence import calibration_subject
 from .volume_inputs import CONTROLS
-from .volume_matrix import PRECISION
+from .volume_matrix import compared_modes
 
 
 def update(c, r):
     c["samples"] += 1
     c["hits"] += r["outcome"] == "hit"
+    c["lost"] += r.get("state") == "lost"
+    c["unbound"] += r["outcome"] == "unbound"
+    c["final_samples"] += r.get("last_half") == "True"
+    c["final_hits"] += r.get("last_half") == "True" and r["outcome"] == "hit"
+    if r.get("recovered") == "True":
+        c["returns"] += 1
+        c["false_returns"] += r["outcome"] != "hit"
+        c["unbound_returns"] += r["outcome"] == "unbound"
+    c["rejected_return_frames"] += r.get("return_rejected") == "True"
+    c["rigid_proposals"] += r.get("rigid_support") == "True"
     if r["outcome"] in ("wrong", "hit"):
         wrong = r["outcome"] == "wrong"
         flagged = r["drift"] == "True"
@@ -45,6 +55,15 @@ def rates(c):
         "samples",
         "hits",
         "wrong",
+        "lost",
+        "unbound",
+        "final_hits",
+        "final_samples",
+        "returns",
+        "false_returns",
+        "unbound_returns",
+        "rejected_return_frames",
+        "rigid_proposals",
         "alarms",
         "detected",
         "risk_samples",
@@ -61,6 +80,9 @@ def rates(c):
     return dict(
         **{field: c[field] for field in fields},
         within10_pct=ratio(c["hits"], c["samples"]),
+        final_pct=ratio(c["final_hits"], c["final_samples"]),
+        lost_pct=ratio(c["lost"], c["samples"]),
+        false_return_pct=ratio(c["false_returns"], c["returns"]),
         drift_precision_pct=ratio(c["detected"], c["alarms"]),
         drift_recall_pct=ratio(c["detected"], c["wrong"]),
         high_precision_pct=ratio(c["high_detected"], c["high_alarms"]),
@@ -79,13 +101,16 @@ def split(name):
 
 
 def audit(root):
+    modes = compared_modes(root / "results")
     table = []
     feet = []
     per_trial = []
     for suite in ("original", "calibrated", "stress", "placed", "diagnostic"):
         directory = root / ("surface" if suite == "placed" else "results") / suite
-        labels = {c["name"]: c["family"] for c in read(directory / "v7/manifest.json")["cases"]}
-        for mode in PRECISION[1:]:
+        labels = {
+            c["name"]: c["family"] for c in read(directory / modes[-1] / "manifest.json")["cases"]
+        }
+        for mode in modes[1:]:
             totals = defaultdict(Counter)
             foot = defaultdict(Counter)
             cases = defaultdict(Counter)
@@ -99,6 +124,10 @@ def audit(root):
                         update(foot[subset, r["phase"], r["role"]], r)
                 if r["phase"] != "action":
                     continue
+                if suite == "diagnostic" and name.startswith("endurance_"):
+                    update(totals["endurance", r["group"]], r)
+                if suite == "stress" and name.startswith("long_"):
+                    update(totals["long_cmu", r["group"]], r)
                 for subset in ("all", cohort):
                     update(totals[subset, r["group"]], r)
                 update(cases[name, r["role"]], r)

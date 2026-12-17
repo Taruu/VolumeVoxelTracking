@@ -4,7 +4,7 @@ Track independent virtual markers on moving 3D surfaces using a local C++20 CPU 
 
 **Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. V5 gives each marker its own local map, checks motion across cameras and estimates the probability of a measured 10 cm hit. A separate movement test places the hip, knees and feet directly on visible voxels in the first recorded pose. The articulated body solver remains a separate experiment.
 
-[V7 admission, drift and foot tracking](docs/volume-v7.md) · [V6 material experiments](docs/volume-v6.md) · [Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5.6 cooperative tracking](docs/volume-v56.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
+[V8 drift recall and endurance](docs/volume-v8.md) · [V7 admission, drift and foot tracking](docs/volume-v7.md) · [V6 material experiments](docs/volume-v6.md) · [Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5.6 cooperative tracking](docs/volume-v56.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
 
 ## Build on Linux
 
@@ -71,6 +71,14 @@ Use `--list` to inspect work before running, `--cases` to select exact case name
 ## Independent virtual volume trackers
 
 Include [vvt/volume.hpp](core/include/vvt/volume.hpp) and call `VolumeMarkers::update(time, engine.snapshot())` after processing each camera set. Construct a new marker set for each sequence. Automatic patches and user-specified offsets move independently. V1 remains the default. V2 estimates positions and confirms recovery over three observations. V3 provides an experimental rotation estimate whose reliability depends on surface detail.
+
+[V8](docs/volume-v8.md) uses recent evidence to detect drift, limits additions to the trusted material map and checks recovery candidates against prior uncertainty. On compact objects with visible faces it also tracks the selected point in a rotating coordinate frame. The six long rigid trials improved from 23.20% to 90.79% within 10 cm. Results on human motion were mixed. V8 remains opt-in via `VolumeMode::V8` or `--tracker v8`.
+
+```bash
+bash scripts/volume-v8.sh runs/volume-v8
+```
+
+This compares V1, V7 and V8 on 369 trials and writes three 1080p30 comparison videos and review pages. See the [reproduction guide](docs/volume-v8.md#reproduce-the-comparison) to reuse camera recordings.
 
 [V7](docs/volume-v7.md) checks repeated observations against protected views before admitting new voxels. It estimates drift risk separately for automatic and named regions and uses locally supported surfaces for standing calibration. Choose `VolumeMode::V7` or `--tracker v7` to try it. V1 remains the default.
 

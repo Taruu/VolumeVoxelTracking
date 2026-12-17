@@ -65,9 +65,14 @@ VolumeMarkers::Cloud VolumeMarkers::verify(Patch &p, const Cloud &cloud, Vec poi
           return d.dot(d) < .045 * .045 && b.color.difference(f.color) < .10;
         });
       };
-      if (!seventh() || anchored(p.original) ||
-          (cv::norm(f.offset) <= p.radius &&
-           std::any_of(mem.references.begin(), mem.references.end(), anchored)))
+      // Constrain the learned core independently from the wider search
+      // area. A secondary view must not grow a chain into a neighboring patch.
+      if (eighth() && (cv::norm(f.offset) > std::min(.095, p.radius) ||
+                       (!anchored(p.original) && p.seed.difference(f.color) > .07)))
+        ++p.evidence.referenceRejected;
+      else if (!seventh() || anchored(p.original) ||
+               (cv::norm(f.offset) <= p.radius &&
+                std::any_of(mem.references.begin(), mem.references.end(), anchored)))
         verified.push_back(v);
       else
         ++p.evidence.referenceRejected;
@@ -131,9 +136,15 @@ bool VolumeMarkers::protect(Patch &p, VirtualTracker &m, Vec point, double score
   if (seventh()) {
     // Distinguish a poor individual match from sustained identity loss.
     // Freezing a weak match does not require reporting a drift alarm.
-    ev.driftRisk = alarm(p, m.id > automatic, score);
-    ev.drift = ev.driftRisk >= (m.id > automatic ? .25 : .27) || ev.original < .25 ||
-               (ev.ambiguous && ev.identity < .50);
+    ev.driftRisk =
+        eighth() ? temporalRisk(p, m.id > automatic, score) : alarm(p, m.id > automatic, score);
+    // A camera-confirmed local match agreeing with independent face
+    // alignment explains high apparent slip during an extended rotation.
+    if (ev.rigidSupport && ev.views >= 2 && !p.interrupted)
+      ev.driftRisk *= std::clamp(ev.anchorResidual / .09, .12, 1.);
+    double threshold = eighth() ? (m.id > automatic ? .14 : .18) : (m.id > automatic ? .25 : .27);
+    ev.drift =
+        ev.driftRisk >= threshold || ev.original < .25 || (ev.ambiguous && ev.identity < .50);
   }
   if (p.recovered)
     mem.quarantine = 5;
@@ -149,8 +160,11 @@ bool VolumeMarkers::protect(Patch &p, VirtualTracker &m, Vec point, double score
   const bool stable = seventh() && ev.driftRisk < .12 && ev.views >= 2 && local &&
                       ev.original >= (p.extent < .4 ? .52 : .59) && ev.identity >= .60 &&
                       score >= .57;
-  const bool good = corroborated && !p.recovered && !ev.ambiguous && !ev.drift &&
-                    (stable || (ev.original >= .62 && ev.identity >= .63 && score >= .6));
+  const bool good =
+      (!eighth() || (ev.driftRisk < .11 &&
+                     (!ev.rigidSupport || (ev.anchorResidual < .025 && ev.original > .70)))) &&
+      corroborated && !p.recovered && !ev.ambiguous && !ev.drift &&
+      (stable || (ev.original >= .62 && ev.identity >= .63 && score >= .6));
   ev.materialState = good && !mem.quarantine ? MaterialState::Trusted : MaterialState::Uncertain;
   if (good && mem.quarantine)
     --mem.quarantine;

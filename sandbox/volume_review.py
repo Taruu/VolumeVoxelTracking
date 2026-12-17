@@ -77,7 +77,7 @@ def review(root, meta=None, chapters=None):
             links.update(pair_distances="Distances", neighbor_proposals="Neighbor test")
         if (root / "stages.csv").exists():
             links["stages"] = "Stages"
-    if "v6" in modes and guarded:
+    if ("v6" in modes or "v8" in modes) and guarded:
         extras = {
             "../gates": modes[-1].upper() + " acceptance",
             "../regressions": "Regression windows",
@@ -203,6 +203,9 @@ def review(root, meta=None, chapters=None):
         memory_guide = " Gold lines show V5.6 corrections. Blue lines show peer proposals in V6. Blue points contribute support and green rings mark insertions. V6 marks drift in gold and memory rollback in red. Cells is the mean map size. Candidates, admissions and rejections are totals across markers."
     if "v7" in modes:
         memory_guide = " Blue points show support. Green rings mark insertions. The thin blue bars under V7 errors show estimated drift risk. Gold marks warnings and red marks rollback. Off ref. counts provisional points rejected by the reference check. Blue lines show peer proposals."
+    if "v8" in modes:
+        memory_guide = memory_guide.replace("under V7 errors", "under V7 and V8 errors")
+        memory_guide += " V8 anchors count local patches with support at their original coordinate on a rotating compact volume. Held counts return candidates blocked by the extra identity check."
     baseline_label = baseline.upper().replace("_6", ".6") if baseline else ""
     for label, content in {
         "default_mode": modes[-1],
