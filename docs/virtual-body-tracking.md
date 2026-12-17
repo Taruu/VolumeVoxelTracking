@@ -1,6 +1,6 @@
 # From voxel motion to five virtual body trackers
 
-For the current voxel-first work, see the [current plan](volume-tracking-plan.md) and [independent marker results](volume-markers.md). The following notes describe the separate five-point graph experiment.
+For the current voxel-first work, see the [current plan](volume-tracking-plan.md) and [228-trial comparison](volume-v2.md). The following notes describe the separate five-point graph experiment.
 
 **Resume at frames 78–83, when the right foot starts following the chair.** The [acquisition replay and results](body-acquisition.md) cover steps 1–3 below. The new seed holds at least four correct points for 67 frames on all three chair trials. Use the supporting IDs and surface counts in `runs/body-resume/acquisition` for step 4. Keep `push` open as an acquisition failure. Both voxel association experiments and the relaxed hip plane were tested and left out.
 

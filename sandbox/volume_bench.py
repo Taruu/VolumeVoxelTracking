@@ -1,17 +1,10 @@
 """Benchmark independent virtual markers on the public voxel suite inputs."""
 
 import argparse
-import filecmp
-import os
-import subprocess
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from .common import ROOT, read, save
-from .runner import fingerprint
+from .common import ROOT, read
 from .sphere_bench import LOWER, calibration
-from .sphere_compute import device
-from .voxel_scenes import SOLIDS, plan
 
 PATCHES = tuple(f"P{k}" for k in range(1, 6))
 
@@ -30,67 +23,49 @@ def settings(tracking, body):
     return tracking | dict(volume_markers=dict(automatic=len(PATCHES), regions=regions))
 
 
-def replay(source, root, binary):
-    original = read(source / "manifest.json")
+def replay(source, root, binary, suite="original", mode="v1", jobs=4, recovery=True):
+    from .volume_inputs import build
+    from .volume_matrix import replay as run
+
+    if root.exists():
+        raise ValueError(f"Choose a fresh output directory instead of {root}")
     if (
-        not original["complete"]
-        or set(original["inputs"]) != set(plan())
-        or original["mode"] != "persistent"
-        or "spheres" in original["tracking"]
+        suite != "original"
+        and read(source / "manifest.json").get("suite", "original") == "original"
     ):
-        raise ValueError("A complete voxel-only benchmark is required")
-    root.mkdir(parents=True, exist_ok=False)
-    info = dict(
-        binary=fingerprint(binary),
-        cpu=device(),
-        cpus=sorted(os.sched_getaffinity(0)),
-        source=str(source.resolve()),
-        source_hash=fingerprint(source / "manifest.json"),
-        trials={},
-        complete=False,
-    )
-    for body in (False, True):
-        save(root / ("both.json" if body else "patches.json"), settings(original["tracking"], body))
-    save(root / "manifest.json", info)
-    with TemporaryDirectory(dir=root) as tmp:
-        check = Path(tmp) / "voxels.jsonl"
-        for index, name in enumerate(plan(), 1):
-            work = source / name
-            public = work / "input"
-            record = original["inputs"][name]
-            if {p.name: fingerprint(p) for p in public.iterdir()} != record["sha256_inputs"]:
-                raise ValueError(f"{name}: input hash mismatch")
-            config = root / ("patches.json" if name in SOLIDS else "both.json")
-            trial = root / name
-            trial.mkdir()
-            output = trial / "predictions.jsonl"
-            subprocess.run([binary, public, config, "persistent", output, check], check=True)
-            if not filecmp.cmp(check, work / "voxels.jsonl", shallow=False):
-                raise ValueError(f"{name}: voxel export changed, rerun voxel benchmark")
-            info["trials"][name] = dict(
-                predictions=fingerprint(output),
-                config=config.name,
-                display=fingerprint(work / "display.npz"),
-                frames=fingerprint(work / "frames.json"),
-            )
-            print(f"Verified {index}/{len(plan())} {name}", flush=True)
-    if info["binary"] != fingerprint(binary):
-        raise ValueError("Build changed during replay")
-    save(root / "manifest.json", info | dict(replayed=True))
+        prepared = root.parent / (root.name + "-inputs")
+        build(source, prepared, suite, binary, jobs)
+        source = prepared
+    run(source, root, binary, suite, mode, recovery=recovery)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", choices=("original", "calibrated", "stress"), default="original")
+    parser.add_argument("--tracker", choices=("v1", "v2", "v3"), default="v1")
     parser.add_argument("--source", type=Path, default=ROOT / "runs/voxel-v1")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--binary", type=Path, default=ROOT / "build/release/replay")
     parser.add_argument("--stage", choices=("all", "replay", "score", "video"), default="all")
+    parser.add_argument(
+        "--no-recovery",
+        action="store_true",
+        help="Disable expanded search and three-frame confirmation for the template ablation",
+    )
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("Use at least one worker")
     if args.stage in ("all", "replay"):
-        replay(args.source, args.out, args.binary)
+        replay(
+            args.source,
+            args.out,
+            args.binary,
+            args.suite,
+            args.tracker,
+            args.jobs,
+            not args.no_recovery,
+        )
     if args.stage in ("all", "score"):
         from .volume_score import evaluate
 

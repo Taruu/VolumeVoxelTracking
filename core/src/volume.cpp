@@ -22,8 +22,12 @@ Vec median(std::vector<Vec> &points) {
 }
 } // namespace
 
-VolumeMarkers::VolumeMarkers(size_t count, std::vector<Selection> regions)
-    : selections(std::move(regions)), automatic(count) {
+VolumeMarkers::VolumeMarkers(size_t count, std::vector<Selection> regions, MarkerOptions config)
+    : options(config), selections(std::move(regions)), automatic(count),
+      calibration(config.standingFrames ? CalibrationState::Collecting
+                                        : CalibrationState::Disabled) {
+  if (config.standingFrames < 0 || config.standingFrames > 300)
+    throw std::invalid_argument("Invalid calibration interval");
   if (count > 64 || selections.size() > 64 || count + selections.size() == 0)
     throw std::invalid_argument("Invalid volume marker count");
   for (const auto &s : selections)
@@ -33,8 +37,7 @@ VolumeMarkers::VolumeMarkers(size_t count, std::vector<Selection> regions)
   for (size_t i = 0; i < markers.size(); ++i) {
     markers[i].id = i + 1;
     markers[i].state = State::Lost;
-    patches.push_back(
-        {i < count ? patchRadius : selections[i - count].radius, -INFINITY, {}, {}, {}});
+    patches.emplace_back(i < count ? patchRadius : selections[i - count].radius);
   }
 }
 
@@ -113,18 +116,33 @@ VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
     }
   bool first = !initialized;
   if (first) {
-    if (cloud.size() < minPoints)
+    if (cloud.size() < minPoints) {
+      if (calibration == CalibrationState::Collecting && ++collected >= options.standingFrames)
+        calibration = CalibrationState::Rejected;
       return markers;
+    }
     initialize(cloud);
     initialized = true;
   }
+  const bool enhanced = options.mode != VolumeMode::V1;
+  bool standing = calibration == CalibrationState::Collecting;
+  bool validPose = !standing || !enhanced || calibrate(cloud);
   std::vector<Vec> shifts;
   for (size_t i = 0; i < markers.size(); ++i) {
     auto &m = markers[i];
     auto &patch = patches[i];
     if (i >= placed && i < automatic)
       continue;
+    patch.recovered = false;
+    Mat priorRotation = m.rotation;
+    m.rotationValid = false;
+    m.angularVelocity = {};
     m.voxelIDs.clear();
+    if (i >= automatic && ((enhanced && calibration == CalibrationState::Rejected) || !validPose)) {
+      m.state = State::Lost;
+      m.confidence = 0;
+      continue;
+    }
     shifts.clear();
     for (auto &[id, p] : patch.samples) {
       auto it = byID.find(id);
@@ -140,7 +158,11 @@ VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
       if (agree >= minPoints && 2 * agree > int(shifts.size()))
         step = .28 * step + .72 * cap(shift, .20);
     }
+    if (enhanced && standing && i >= automatic)
+      step = {};
     Vec point = m.position + step;
+    if (enhanced && patch.confirm > 0)
+      point = patch.pending;
     const bool region = i >= automatic;
     // Compare the local centroid with its previous offset from the marker.
     // Pulling towards the centroid itself would slide even a stationary patch
@@ -170,7 +192,12 @@ VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
                                               : (wide ? patch.context : patch.bias);
     };
     double gate = patch.radius + (region ? .065 : .025);
-    if (!std::isfinite(patch.last)) {
+    bool newSeed = !std::isfinite(patch.last);
+    bool placing = enhanced && standing && region;
+    if (placing) {
+      // Stay near the estimated center rather than a single visible face.
+      point += cap(centroid(gate, true), .022);
+    } else if (newSeed) {
       if (region)
         for (int pass = 3; pass >= 0; --pass)
           point += centroid(gate + .04 * pass, true);
@@ -180,39 +207,105 @@ VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
       point += cap(centroid(contextRadius) - patch.context, .12) * .85;
       point += cap(centroid(gate) - patch.bias, .06) * .85;
     }
+    double score = 1.;
+    if (enhanced && !newSeed && !placing) {
+      score = refine(i, cloud, point, dt, time - patch.last);
+    }
+    Cloud support;
     Vec rgb{};
     int painted = 0;
     for (auto v : cloud) {
       if (cv::norm(point - v->position) > patch.radius + (region ? .04 : 0.) ||
           m.appearance.difference(v->appearance) > .48)
         continue;
+      if (enhanced && region && standing) {
+        // Assign shared support to the closer selection during calibration only.
+        bool closer = false;
+        for (size_t j = automatic; j < markers.size(); ++j)
+          if (j != i &&
+              cv::norm(markers[j].position - v->position) < cv::norm(point - v->position)) {
+            closer = true;
+            break;
+          }
+        if (closer)
+          continue;
+      }
+      if (enhanced && !newSeed && patch.seed.difference(v->appearance) > .46)
+        continue;
+      support.push_back(v);
       patch.samples.emplace_back(v->id, v->position);
       if (v->appearance.valid) {
         rgb += Vec(v->appearance.rgb);
         ++painted;
       }
     }
-    if (patch.samples.size() >= minPoints) {
+    bool accepted = patch.samples.size() >= minPoints && score > 0;
+    if (enhanced && patch.interrupted && options.recovery && !newSeed && !placing) {
+      if (!accepted)
+        patch.confirm = 0;
+      else {
+        if (patch.confirm && cv::norm(point - patch.pending) > .15)
+          patch.confirm = 0;
+        patch.pending = point;
+        accepted = ++patch.confirm >= 3;
+        patch.recovered = accepted;
+      }
+    }
+    if (accepted) {
+      if (standing && region) {
+        if (!patch.stable || cv::norm(point - patch.calibrated) < .075) {
+          patch.calibrated = (patch.calibrated * patch.stable + point) / (patch.stable + 1.);
+          ++patch.stable;
+        }
+      }
       for (auto &[id, p] : patch.samples)
         m.voxelIDs.push_back(id);
-      if (painted >= minPoints)
+      if (painted >= minPoints && (!enhanced || score >= .5))
         m.appearance.observe({cv::Vec3b(rgb / double(painted)), true}, .04);
       patch.bias = centroid(gate);
       patch.context = centroid(contextRadius);
       m.state = std::isfinite(patch.last) ? State::Tracking : State::Discovered;
       if (m.state == State::Tracking)
-        m.velocity = .4 * m.velocity + .6 * cap((point - m.position) / dt, 6.);
+        m.velocity =
+            .4 * m.velocity +
+            .6 * cap((point - m.position) / (patch.recovered ? time - patch.last : dt), 6.);
+      if (placing)
+        m.velocity = {};
       m.position = point;
       m.confidence = std::min(1., patch.samples.size() / 12.);
+      if (enhanced) {
+        if (newSeed) {
+          patch.seed = m.appearance;
+          patch.original = capture(support, point);
+          patch.recent = patch.original;
+        } else if (score >= .48 && !patch.recovered)
+          patch.recent = capture(support, point);
+        m.confidence *= score;
+        patch.history.push_back({point, m.velocity, m.confidence});
+        if (patch.history.size() > 8)
+          patch.history.pop_front();
+        patch.interrupted = false;
+        patch.confirm = 0;
+      }
       patch.last = time;
     } else {
       patch.samples.clear();
+      patch.interrupted = true;
+      m.rotation = priorRotation;
+      m.rotationValid = false;
+      m.angularVelocity = {};
       m.state = time - patch.last <= .20 ? State::Predicted : State::Lost;
       if (m.state == State::Predicted)
         m.position += step;
       m.velocity *= .65;
       m.confidence = 0;
     }
+  }
+  if (standing && ++collected == options.standingFrames) {
+    bool ready = true;
+    for (size_t i = automatic; i < markers.size(); ++i)
+      ready &= patches[i].stable * 3 >= options.standingFrames * 2;
+    calibration = ready ? CalibrationState::Accepted : CalibrationState::Rejected;
   }
   return markers;
 }

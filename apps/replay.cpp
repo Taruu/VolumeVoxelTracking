@@ -106,7 +106,10 @@ int main(int argc, char **argv) try {
   const bool parallelDecode = settings.value("parallel_decode", false);
   const auto &timings = meta.at("timing");
   TrackingEngine engine(rig, config(settings, argv[3]));
-  std::unique_ptr<VolumeMarkers> markers;
+  std::vector<VolumeMarkers> markers;
+  std::vector<std::string> versions;
+  const bool timingOnly = settings.value("timing_only", false);
+  const int order = settings.value("measurement_order", 0);
   if (settings.contains("volume_markers")) {
     if (settings.contains("spheres"))
       throw std::invalid_argument("Choose one marker model per replay");
@@ -114,7 +117,18 @@ int main(int argc, char **argv) try {
     std::vector<Selection> regions;
     for (auto &s : vol.at("regions"))
       regions.push_back({vec(s.at("offset")), s.at("radius")});
-    markers = std::make_unique<VolumeMarkers>(vol.at("automatic").get<size_t>(), regions);
+    std::string mode = vol.value("mode", "v1");
+    versions =
+        mode == "all" ? std::vector<std::string>{"v1", "v2", "v3"} : std::vector<std::string>{mode};
+    for (auto &version : versions) {
+      if (version != "v1" && version != "v2" && version != "v3")
+        throw std::invalid_argument("Unknown volume mode");
+      MarkerOptions options{version == "v1"   ? VolumeMode::V1
+                            : version == "v2" ? VolumeMode::V2
+                                              : VolumeMode::V3,
+                            vol.value("standing_frames", 0), vol.value("recovery", true)};
+      markers.emplace_back(vol.at("automatic").get<size_t>(), regions, options);
+    }
   }
   std::unique_ptr<FloatingSpheres> spheres;
   SphereSetup calibration;
@@ -182,7 +196,24 @@ int main(int argc, char **argv) try {
     auto algorithmStart = Clock::now();
     auto result = engine.process(frames);
     auto markerStart = Clock::now();
-    const auto *volume = markers ? &markers->update(frames.time, engine.snapshot()) : nullptr;
+    // A matched comparison shares decoding and voxel reconstruction. Time
+    // each independent update including its own snapshot, rotating order.
+    struct Measurement {
+      const std::vector<VirtualTracker> *points;
+      double ms, cpu;
+    };
+    const auto sharedEnd = std::clock();
+    std::vector<Measurement> measured(markers.size());
+    for (size_t j = 0; j < markers.size(); ++j) {
+      size_t k = (i + j + order) % markers.size();
+      auto before = std::clock();
+      auto stamp = Clock::now();
+      static const std::vector<VirtualTracker> empty;
+      auto &pts = (i < settings.at("volume_markers").value("start_frame", 0))
+                      ? empty
+                      : markers[k].update(frames.time, engine.snapshot());
+      measured[k] = {&pts, elapsed(stamp), (std::clock() - before) * 1000. / CLOCKS_PER_SEC};
+    }
     const auto *anchors =
         spheres ? &spheres->update(frames.time, engine.snapshot(), logFit ? &fit : nullptr)
                 : nullptr;
@@ -221,12 +252,27 @@ int main(int argc, char **argv) try {
                 {"skipped", d.skipped},
                 {"match_pixels", d.matchPixels},
                 {"candidates", d.candidates}};
-    if (volume) {
-      row["marker_ms"] = markerMs;
-      for (const auto &v : *volume) {
+    for (size_t j = 0; j < markers.size(); ++j) {
+      auto &entry = markers.size() == 1 ? row : row["variants"][versions[j]];
+      const auto &measurement = measured[j];
+      entry["marker_ms"] = measurement.ms;
+      entry["algorithm_ms"] =
+          std::chrono::duration<double, std::milli>(markerStart - algorithmStart).count() +
+          measurement.ms;
+      entry["total_ms"] =
+          std::chrono::duration<double, std::milli>(markerStart - start).count() + measurement.ms;
+      entry["engine_cpu_ms"] = (sharedEnd - engineCpu) * 1000. / CLOCKS_PER_SEC + measurement.cpu;
+      entry["cpu_ms"] = (sharedEnd - cpu) * 1000. / CLOCKS_PER_SEC + measurement.cpu;
+      if (timingOnly)
+        continue;
+      static const char *states[] = {"disabled", "collecting", "accepted", "rejected"};
+      entry["calibration"] = states[int(markers[j].status())];
+      entry["volume_markers"] = json::array();
+      for (const auto &v : *measurement.points) {
         json marker = serialize(v);
         marker["support_ids"] = v.voxelIDs;
-        row["volume_markers"].push_back(std::move(marker));
+        marker["recovered"] = markers[j].recovered(v.id - 1);
+        entry["volume_markers"].push_back(std::move(marker));
       }
     }
     if (anchors) {

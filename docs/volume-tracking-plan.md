@@ -2,11 +2,11 @@
 
 **Primary goal** — keep an independent virtual tracker attached to a chosen patch of a moving volume. The tracker should work on a person, a chair or an arbitrary rigid object. A local transform should describe the patch's translation and rotation without a human pose solver.
 
-[Current implementation and results](volume-markers.md) · [Requirements and data](requirements.md) · [Original voxel tests](voxel-benchmark.md)
+[V2 comparison and reproducible protocol](volume-v2.md) · [V1 baseline](volume-markers.md) · [Requirements and data](requirements.md) · [Original voxel tests](voxel-benchmark.md)
 
 ## Baseline and failure modes
 
-The current [C++ marker update](../core/src/volume.cpp) combines persistent voxel ID displacement with two color-weighted centroid changes. It reports position, velocity, supporting IDs and state. Marker orientation remains invalid. The separate 15-node graph is a comparison experiment.
+The V1 [C++ marker update](../core/src/volume.cpp) combines persistent voxel ID displacement with two color-weighted centroid changes. It reports position, velocity, supporting IDs and state. Marker orientation remains invalid. The separate 15-node graph is a comparison experiment.
 
 The following measurements come from the 96 CMU windows in the December 2026 run. Count predicted, lost and unbound samples as misses. All percentages use the 10 cm criterion unless stated otherwise.
 
@@ -19,33 +19,32 @@ The following measurements come from the 96 CMU windows in the December 2026 run
 
 - **Drift.** Patches start at frame 12 and first score at frame 13. A fixed reference follows the originally selected material point throughout the clip. Check whether a marker slides along a surface, switches component or loses support.
 - **Acquisition.** On frame 12, the two foot selections shared more than half of the smaller support set in 49 of 96 windows. Regions initially within tolerance scored 60.3% over the clip. Those outside scored 10.4%. This association also reflects differences in motion difficulty.
-- **Overconfidence.** Of 22,731 named-region samples with confidence at least 0.99, 13,625 missed the distance threshold. The current score saturates at 12 supporting voxels. Point count alone cannot identify the original patch.
+- **Overconfidence.** Of 22,731 named-region samples with confidence at least 0.99, 13,625 missed the distance threshold. The V1 score saturates at 12 supporting voxels. Point count alone cannot identify the original patch.
 
 Reproduce the breakdown with `samples.csv` grouped by trial, frame and role. Use frames 57–71 for the last half-second. For confidence and overlap, join each trial's `predictions.jsonl` by frame and marker ID. IDs 1–5 are patches, 6–10 are hip, left knee, right knee, left foot and right foot.
 
-## Implementation order
+## Implemented and measured
 
-1. **Estimate local rotation and translation.** Add a selectable registration mode to [VolumeMarkers](../core/include/vvt/volume.hpp). Keep current seeds fixed for the comparison. Predict from the last trusted motion. Match retained IDs first, then nearby points with compatible colors and normals. Use a robust weighted rigid fit and a bounded number of point-to-plane ICP updates. Reject outliers and test whether the geometry constrains rotation. Fall back to the existing translation estimate and mark rotation invalid on ambiguous or insufficient support. A uniformly colored cylinder can hide axial rotation.
-2. **Preserve patch identity.** Store a bounded local template with positions relative to acquisition, surface normals, appearance, support history and the latest trusted transform. Compare evidence against the original patch as well as the previous frame. Freeze adaptation on poor matches. Measure accumulated error, memory per marker and time spent searching.
-3. **Improve placement independently.** Rank automatic seeds by local support, texture, geometric distinctiveness and separation. Penalize duplicate support, while allowing real contact. Add optional manual 3D selection on the displayed cloud. Report manual and automatic trials separately. Keep the existing neutral offsets as a reproducible regional baseline.
-4. **Recover after occlusion.** Combine inlier fraction, residuals, motion agreement and visibility into confidence. Keep predicted and lost states explicit. Expand the search around the predicted location, compare candidate templates and require consistent evidence before accepting a new measurement. Track false reacquisitions, identity switches and frames to recover.
-5. **Validate each change.** Test known translation, rotation, planar and symmetric surfaces, ID churn, occlusion, crossing objects and recovery. Replay the six rigid tests first, then the five interactions and all 96 CMU windows. Compare one change at a time with the same input hashes, marker seeds and CPU allocation. Preserve the 23 model-warning windows. Recheck the voxel exports byte for byte and report P95, maximum and missed deadlines.
+The [228-trial matrix](volume-v2.md) combines 107 unchanged trials, 101 standing starts and 20 stress tests. Score each suite separately. The two marker sets have equal priority. V2 stores a persistent local template, updates translation and reports confirmed recovery. V3 tests a gated local rigid fit. Both meet the relative accuracy gate. V2 led the calibrated ranking with 56.09% against 34.79% for V1 and 56.05% for V3. V1 remains the compatibility default.
 
-For the first experiment, keep a stationary box and the sliding box as regression controls. Use the tumbling prism to evaluate rotation and the cylinder to test whether the tracker recognizes ambiguity. Compare relative orientation error only on observable rotations and report the fraction marked invalid. Inspect `87_05` for motion drift and `push` for acquisition in clutter. Keep simulator geometry exclusively in offline scoring.
+| Measure | Matched V1 | V2 | Milestone | Long term |
+| --- | ---: | ---: | ---: | ---: |
+| Original CMU patches | 58.77% | 62.49% | 70% | 85% |
+| Calibrated body regions | 24.61% | 61.93% | 55% | 70% |
+| Original CMU patches, final 15 frames | 47.08% | 51.88% | 60% | 80% |
+| Stationary box | 100% | 100% | 100% | 100% |
+| Tumbling prism | 11.5% | 11.9% | 40% | 75% |
+| Standing acceptance | 91/101 diagnostic | 100/101 | 90% | 98% |
+| Incorrect body measurements at ≥0.99 confidence, original CMU | 59.9% | 54.4% | <25% | <10% |
 
-## Proposed targets
+Calibrated V2 never reported ≥0.99 action confidence on the body set. Keep the sample count next to each conditional percentage. The milestone remains open. On the stress suite the median P95 for V2 reached 27.88 ms including decoding. The 25 ms target and the zero-miss 33.33 ms frame budget remain open.
 
-These are development goals for the new mode. The same benchmark informed the design, so evaluate on additional recordings before claiming generalization.
+## Next experiments, in order
 
-| Metric | Baseline | Goal |
-| --- | ---: | ---: |
-| CMU free patches within 10 cm | 58.8% | ≥85% |
-| CMU named regions within 10 cm | 32.2% | ≥70% |
-| Stationary box | 100% | 100% |
-| Tumbling prism | 11.5% | ≥75% |
-| Marker update P95 | 0.60 ms | ≤6 ms |
-| Engine P95 including markers | 6.53 ms | ≤15 ms |
-| Decode plus engine P95 | 13.16 ms | ≤25 ms |
-| Sets exceeding 33.33 ms | 0 of 7,158 | 0 |
+1. **Keep the same patch through the transition.** Of 461 bound CMU patches, 131 had a measured error over 10 cm at the end of the introduction. Log the winning and second-best correspondence costs, the displacement supported by persistent IDs and the centroid correction. Compare V2 against a version that freezes the recent template when multiple plausible matches disagree. Keep the fixed reference and forbid action resets. Check the last frame of standing, the final transition frame and the last 15 action frames separately.
+2. **Reduce false recovery.** Start with `hidden_100`, `hidden_300`, `hidden_600`, the identical-object tests and the left knee in `ride` at frames 73–317. Check the original template against competing surfaces and require consistent motion as well as consistent position. Report the full time until three correct measurements, all missed recoveries and the number of incorrect recovery events. Compare with `--no-recovery` on identical cameras. Never use an offline reference to accept a match.
+3. **Handle fast movement and contact.** The original CMU score above 3 m/s rose only from 29.0% to 30.2% on bound patches. Test multiple local velocity predictions and limit long-range centroid corrections. Inspect `87_05`, `75_08` and `kick` alongside the stationary box. Test changes separately for both sets and monitor shared support and error in each confidence bin.
+4. **Investigate stress latency.** Profile camera decode and reconstruction in `noise` against `slide` with the same CPU allocation. All three modes miss deadlines. Keep separate marker, engine, total, worst frame and peak-memory measurements. Target 6, 15 and 25 ms P95 respectively, with no sets over 33.33 ms.
+5. **Revisit rotation after position and recovery improve.** A uniform cylinder spuriously passed the V3 rotation gate on 40% of patch samples. Reject rotations with multiple indistinguishable hypotheses. Check angular error together with coverage on a textured control and the tumbling prism. Retain the translation estimate when orientation is uncertain.
 
-Keep the existing 10–15 ms decode-plus-engine objective as the preferred operating range. The 25 ms limit is a proposed upper bound for registration experiments. These timings exclude rendering, encoding, scoring and physical capture latency. The [live latency protocol](fbt-720p30.md) requires hardware timestamps.
+Repeat the full matrix three times for timing. To qualify, both calibrated action scores must improve over matched V1 and neither original CMU score may regress by more than two percentage points. Rank by the simple mean of calibrated patch and region accuracy. Recheck new recordings before claiming generalization. The [live protocol](fbt-720p30.md) requires hardware timestamps for capture and VR delivery.

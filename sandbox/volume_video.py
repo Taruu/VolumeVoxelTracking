@@ -10,6 +10,7 @@ import numpy as np
 from .cmu_video import concatenate, encode, table
 from .common import digest, read
 from .evaluation import predictions
+from .volume_inputs import CONTROLS
 from .human_demo import GRAY, INK, MINT, WHITE, title
 from .mocap_video import BLUE, page
 from .runner import fingerprint
@@ -84,7 +85,7 @@ def layout(case, chapter, number, count):
                 GRAY,
                 True,
             )
-        title(img, "Within 10 cm   /   trial", x, 912, 21)
+        title(img, "Within 10 cm   /   action", x, 912, 21)
         title(img, pct(case[key + "_within10_pct"]), x + WIDTH, 907, 26, WHITE, True, True)
         cv.rectangle(img, (x + 235, 924), (x + 513, 930), LINE, -1)
         cv.rectangle(
@@ -217,6 +218,8 @@ def frames(root, source, record, case, chapter, number, count, pitch):
             if row["frame"] != data["frame"] or row["frame"] != k + START:
                 raise ValueError("Frame alignment failed")
             img = base.copy()
+            if "phase" in data:
+                title(img, data["phase"].upper(), 1872, 98, 21, BLUE, True, True)
             for j, cap in enumerate(streams):
                 ok, bgr = cap.read()
                 if not ok:
@@ -266,6 +269,8 @@ def results(manifest):
     }
     rows = []
     for key, label in names.items():
+        if key not in groups:
+            continue
         g = groups[key]
         rows.append(
             (
@@ -349,7 +354,8 @@ def movie(root, jobs):
     ]
     folder = root / ("segments-" + digest([sources, m]))
     folder.mkdir(exist_ok=True)
-    chapters = m["chapters"]
+    m["cases"] = [c for c in m["cases"] if c["name"] not in CONTROLS]
+    chapters = m["chapters"][: len(m["cases"])]
     tasks = []
     for n, (c, ch) in enumerate(zip(m["cases"], chapters, strict=True), 1):
         name = c["name"]
@@ -376,7 +382,7 @@ def movie(root, jobs):
         for path in pool.map(segment, tasks):
             print("Encoded", path, flush=True)
             lines.append(f"file '{path}'")
-    cursor = m["frames"]
+    cursor = sum(c.get("active_frames", c["frames"]) for c in m["cases"])
     for label, card in results(m):
         chapters.append(dict(start_s=round(cursor / FPS, 3), trial="summary", name=label))
         cv.imwrite(str(root / (label.lower() + ".png")), card)

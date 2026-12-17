@@ -1,30 +1,117 @@
-"""A local chapter selector for short recordings in the volume benchmark."""
+"""Generate a self-contained selector for a single run or a matched review."""
 
+import csv
+import json
+import subprocess
 from html import escape
 from pathlib import Path
 
 from .common import read
-from .voxel_scenes import FPS
+from .volume_inputs import CONTROLS, FPS
+from .volume_metrics import band
 
 
-def review(root):
-    m = read(root / "manifest.json")
-    inputs = read(Path(m["source"]) / "manifest.json")["inputs"]
+def stats(c):
+    accuracy = [c.get(k + "_within10_pct") for k in ("patch", "body")]
+    error = max(
+        (
+            c[k + "_p95_cm"] if c.get(k + "_p95_cm") is not None else float("inf")
+            for k in ("patch", "body")
+            if k + "_p95_cm" in c
+        ),
+        default=0,
+    )
+    return dict(
+        scores=["—" if v is None else f"{v:.1f}%" for v in accuracy],
+        calibration=c.get("calibration", "disabled"),
+        speed=band(c.get("max_speed")),
+        error="low" if error <= 10 else "medium" if error <= 30 else "high",
+    )
+
+
+def review(root, meta=None, chapters=None):
+    if meta is None:
+        m = read(root / "manifest.json")
+        meta = {m.get("suite", "original"): {m.get("tracker", "v1"): m}}
+        chapters = m["chapters"]
+        links = {"groups": "Overall scores", "cases": "Trials", "samples": "Marker samples"}
+    else:
+        links = {
+            "comparison": "Scores",
+            "trials": "Trials",
+            "timing": "Timing",
+            "ranking": "Ranking",
+            "cmu_speeds": "CMU speed",
+            "cmu_drift": "Drift",
+            "failures": "Failures",
+            "controls": "Stress pairs",
+        }
     rows = []
-    for case, chapter in zip(m["cases"], m["chapters"], strict=True):
-        name = case["name"]
-        source = inputs[name]
-        start = chapter["start_s"]
-        end = start + case["frames"] / FPS
-        body = case.get("body_within10_pct")
-        region = "—" if body is None else f"{body:.1f}%"
-        warning = " • model warning" if case["model_pass"] is False else ""
-        offset = f' • source {source["start_s"]:.2f} s' if case["family"] == "cmu" else ""
-        rows.append(
-            f'<button data-start="{start}" data-end="{end:.3f}">'
-            f'<span><b>{escape(name)}</b> {escape(chapter["name"])}'
-            f'<small>{int(start//60)}:{start%60:04.1f}{offset}{warning}</small></span>'
-            f'<strong>{case["patch_within10_pct"]:.1f}%</strong><strong>{region}</strong></button>'
-        )
+    modes = list(next(iter(meta.values())))
+    for suite, runs in meta.items():
+        first = runs[modes[0]]
+        inputs = read(Path(first["source"]) / "manifest.json")["inputs"]
+        for i, case in enumerate(first["cases"]):
+            name = case["name"]
+            if name in CONTROLS:
+                continue
+            chapter = chapters[len(rows)]
+            source = inputs[name]
+            start = chapter["start_s"]
+            end = start + case.get("active_frames", case["frames"]) / FPS
+            warning = " • model warning" if case["model_pass"] is False else ""
+            offset = (
+                f" • source {source['start_s']:.2f} s"
+                if "start_s" in source and case["family"] == "cmu"
+                else ""
+            )
+            data = {k: stats(run["cases"][i]) for k, run in runs.items()}
+            a, b = data[modes[0]]["scores"]
+            rows.append(
+                f'<button data-start="{start}" data-end="{end:.3f}" data-suite="{escape(suite)}" '
+                f'data-stats="{escape(json.dumps(data))}">'
+                f"<span><b>{escape(name)}</b> {escape(chapter['name'])}"
+                f"<small>{escape(suite)} • {int(start // 60)}:{start % 60:04.1f}{offset}{warning}</small></span>"
+                f"<strong>{a}</strong><strong>{b}</strong></button>"
+            )
     page = Path(__file__).with_name("volume_review.html").read_text()
-    (root / "review.html").write_text(page.replace("<!-- chapters -->", "\n".join(rows)))
+    summary = ""
+    if len(modes) > 1 and (root / "demo.mp4").exists() and (root / "chapters.csv").exists():
+        with (root / "chapters.csv").open(newline="") as stream:
+            marks = [r for r in csv.DictReader(stream) if r["trial"] == "summary"]
+        options = "".join(
+            f'<option value="{float(mark["start_s"])}">{escape(mark["name"])}</option>'
+            for mark in marks
+        )
+        summary = f'<select id="summary" aria-label="Summary chapter"><option value="">Jump to results</option>{options}</select>'
+        clip = next(c for c in chapters if c["trial"] == "calibrated / 05_02")
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-ss",
+                str(clip["start_s"] + 2.4),
+                "-i",
+                root / "demo.mp4",
+                "-frames:v",
+                "1",
+                "-q:v",
+                "2",
+                root / "poster.jpg",
+            ],
+            check=True,
+        )
+        page = page.replace("<video controls", '<video poster="poster.jpg" controls')
+    for label, content in {
+        "summary": summary,
+        "chapters": "\n".join(rows),
+        "links": " ".join(f'<a href="{key}.csv">{value}</a>' for key, value in links.items()),
+        "modes": "".join(
+            f'<option value="{escape(k)}">{escape(k.upper())}</option>' for k in modes
+        ),
+        "suites": "".join(f"<option>{escape(k)}</option>" for k in meta),
+    }.items():
+        page = page.replace(f"<!-- {label} -->", content)
+    (root / "review.html").write_text(page)

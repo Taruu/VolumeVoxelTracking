@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Volume markers • CMU-96</title>
+<title>Volume markers • Tracking review</title>
 <style>
 *{box-sizing:border-box}
 body{background:#0e1218;color:#ecf6f6;font:16px/1.45 system-ui;margin:2.5vw}
@@ -27,15 +27,22 @@ small{display:block;color:#abc0d1;margin-top:3px}
 nav{height:clamp(340px,38vw,72vh);overflow-y:auto}
 @media(max-width:980px){main{grid-template-columns:1fr}nav{height:45vh}}
 </style>
-<header><h1>Volume markers &nbsp; / &nbsp; CMU-96</h1>
-<a href="demo.mp4">Full video</a><a href="groups.csv">Overall scores</a><a href="cases.csv">Trials CSV</a><a href="samples.csv">Marker samples</a></header>
+<header><h1>Volume markers &nbsp; / &nbsp; Tracking review</h1>
+<a href="demo.mp4">Full video</a><!-- links --></header>
 <main>
 <section class="viewer">
 <video controls playsinline preload="metadata" src="demo.mp4"></video>
-<div class="tools"><label>Speed <select><option value="1">1×</option><option value=".5">½×</option><option value=".25">¼×</option></select></label>
-<label><input type="checkbox" id="loop"> Loop selected trial</label></div>
-<p>Choose a trial to play it. Each CMU recording uses a two-second window. Scores count measured markers within 10 cm of their references.</p>
+<div class="tools"><label>Speed <select id="playback"><option value="1">1×</option><option value=".5">½×</option><option value=".25">¼×</option></select></label>
+<label><input type="checkbox" id="loop"> Loop selected trial</label><!-- summary --></div>
+<p>Choose a trial to play it. The mode selector changes the trial scores and filters. Scores use recorded action frames only. Both columns show the share of markers measured within 10 cm.</p>
 <p><b>A</b> tracks five automatically selected voxel patches. <b>B</b> tracks five independently placed regions at the hip, knees and feet. White crosses show offline references. Lost, predicted and unbound samples count as misses.</p>
+<div class="tools" id="filters">
+<label>Scores <select id="mode"><!-- modes --></select></label>
+<label>Suite <select id="suite"><option value="">All</option><!-- suites --></select></label>
+<label>Calibration <select id="calibration"><option value="">All</option><option>accepted</option><option>rejected</option><option>disabled</option></select></label>
+<label>Peak speed <select id="speed"><option value="">All (m/s)</option><option>0-0.5</option><option>0.5-1.5</option><option>1.5-3</option><option>3+</option></select></label>
+<label>Worst set P95 <select id="error"><option value="">All errors</option><option value="low">≤ 10 cm</option><option value="medium">10–30 cm</option><option value="high">&gt; 30 cm</option></select></label>
+<output id="count"></output></div>
 </section>
 <aside>
 <input type="search" aria-label="Filter trials" placeholder="Find a recording, action or warning">
@@ -46,6 +53,7 @@ nav{height:clamp(340px,38vw,72vh);overflow-y:auto}
 <footer>Four virtual cameras · 30 Hz replay · CPU normalized to one logical core</footer>
 <script>
 const video = document.querySelector("video");
+const summary = document.querySelector("#summary");
 const loop = document.querySelector("#loop");
 const chapters = Array.from(document.querySelectorAll("nav button"));
 let current;
@@ -55,16 +63,36 @@ function select(button) {
   current?.setAttribute("aria-current", "true");
 }
 select(chapters[0]);
+if (summary) summary.onchange = () => {
+  if (!summary.value) return;
+  loop.checked = false;
+  select(null);
+  video.currentTime = Number(summary.value);
+  video.play();
+  summary.value = "";
+};
 for (const button of chapters) button.onclick = () => {
   select(button);
   video.currentTime = Number(button.dataset.start);
   video.play();
 };
-document.querySelector("select").onchange = e => video.playbackRate = Number(e.target.value);
-document.querySelector("input[type=search]").oninput = e => {
-  const filter = e.target.value.toLowerCase().trim();
-  for (const button of chapters) button.hidden = !button.textContent.toLowerCase().includes(filter);
-};
+const get = id => document.getElementById(id);
+get("playback").onchange = e => video.playbackRate = Number(e.target.value);
+const search = document.querySelector("input[type=search]");
+function filter() {
+  let visible = 0;
+  for (const button of chapters) {
+    const stats = JSON.parse(button.dataset.stats)[get("mode").value];
+    button.querySelectorAll("strong").forEach((el,i) => el.textContent = stats.scores[i]);
+    button.hidden = !button.querySelector("span").textContent.toLowerCase().includes(search.value.toLowerCase().trim())
+      || (get("suite").value && get("suite").value !== button.dataset.suite)
+      || ["calibration","speed","error"].some(k => get(k).value && get(k).value !== stats[k]);
+    if (!button.hidden) visible++;
+  }
+  get("count").textContent = visible + " / " + chapters.length + " trials";
+}
+search.oninput = get("filters").onchange = filter;
+filter();
 function tick() {
   const t = video.currentTime;
   if (!video.seeking && current && loop.checked) {

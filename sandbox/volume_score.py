@@ -17,7 +17,9 @@ from .sphere_cases import CACHE
 from .volume_bench import PATCHES
 from .voxel_body import exact_frames
 from .voxel_metrics import Geometry, SURFACE, percent, reference as surface
-from .voxel_scenes import FPS, INTERACTIONS, SOLIDS, START, plan
+from .voxel_scenes import FPS, INTERACTIONS, START
+from .volume_inputs import phase, names as trial_names, CONTROLS, STAND
+from .volume_metrics import diagnostics, extra, identity, overlap, angle
 
 STAGES = (
     "cpu",
@@ -99,7 +101,12 @@ def score_case(task):
             raise ValueError(f"Changed replay input {path}")
     pred = predictions(work / "predictions.jsonl")
     volume = read(source / name / "frames.json")
-    roles = PATCHES if name in SOLIDS else PATCHES + LOWER
+    solid = record["family"] == "solid"
+    action = record.get("action", START)
+    roles = PATCHES if solid else PATCHES + LOWER
+    prior_targets = [None] * len(roles)
+    identities = list(range(len(roles)))
+    initial = [None] * len(roles)
     if len(pred) != len(truth) or len(pred) != len(volume) + START:
         raise ValueError(f"{name}: incomplete replay")
     frames, samples, overlay = [], [], []
@@ -118,13 +125,29 @@ def score_case(task):
             geom = Geometry.from_objects(f["objects"], sim)
             if i == START:
                 anchors = bind(markers[: len(PATCHES)], geom, *surface(data, cameras, i, geom))
+                parts = [a[0] if a is not None else None for a in anchors]
+                if not solid:
+                    labels = [o["part"] for o in f["objects"]]
+                    parts.extend(
+                        labels.index(role.replace("hip", "pelvis").replace("knee", "thigh"))
+                        for role in LOWER
+                    )
+                first_rotation = geom.rotations
             targets = [follow(a, geom) for a in anchors]
-            if name not in SOLIDS:
+            if not solid:
                 targets.extend(reference(f, LOWER))
             fresh = set(archive[str(i)][:, 0])
             if len(fresh) != v["fresh"]:
                 raise ValueError(f"{name}: changed cloud at {i}")
-            common = dict(name=name, frame=i, movie_s=round((start + i - START) / FPS, 3))
+            segment = phase(i, action)
+            start_i, end_i = {
+                "standing": (START, START + STAND),
+                "transition": (START + STAND, action),
+                "action": (action, len(pred)),
+            }[segment]
+            common = dict(
+                name=name, frame=i, phase=segment, movie_s=round((start + i - START) / FPS, 3)
+            )
             details = []
             for j, (role, marker, target) in enumerate(zip(roles, markers, targets, strict=True)):
                 ids = marker["support_ids"]
@@ -136,6 +159,40 @@ def score_case(task):
                     raise ValueError(f"{name}: inconsistent marker support at {i}")
                 stats, previous[j] = sample(marker, target, previous[j])
                 group = "patch" if role in PATCHES else "body"
+                match = identity(marker, targets, j)
+                speed = (
+                    None
+                    if prior_targets[j] is None or target is None
+                    else float(FPS * np.linalg.norm(target - prior_targets[j]))
+                )
+                prior_targets[j] = target
+                if initial[j] is None and previous[j] is not None:
+                    initial[j] = previous[j]
+                drift = (
+                    None
+                    if previous[j] is None
+                    else float(100 * np.linalg.norm(previous[j] - initial[j]))
+                )
+                part = parts[j]
+                err = (
+                    None
+                    if part is None or sim["texture"] == "uniform"
+                    else angle(marker, first_rotation[part], geom.rotations[part])
+                )
+                stats.update(
+                    speed_mps=speed,
+                    first_half=i < start_i + 15,
+                    last_half=i >= end_i - 15,
+                    confidence=marker["confidence"],
+                    drift_cm=drift,
+                    rotation_error_deg=err,
+                    rotation_valid=marker["rotation_valid"],
+                    recovered=marker.get("recovered", False),
+                    overlap=overlap(markers, j),
+                    switch=match is not None and match != identities[j],
+                )
+                if match is not None:
+                    identities[j] = match
                 entry = common | dict(group=group, role=role, **stats)
                 if group != "patch" or i != START:
                     samples.append(entry)
@@ -143,6 +200,7 @@ def score_case(task):
             row = common | {k + "_ms": r[k + "_ms"] for k in STAGES}
             row.update(
                 t=r["t"],
+                calibration=r.get("calibration", "disabled"),
                 pair_workers=r["pair_workers"],
                 rss_mb=r["rss_mb"],
                 fresh=v["fresh"],
@@ -157,12 +215,14 @@ def score_case(task):
                 retention_pct=v["retention_pct"],
                 moving_pct=v["moving_pct"],
                 patch_hits=None if i == START else sum(d["hit"] for d in details[:5]),
-                body_hits=None if name in SOLIDS else sum(d["hit"] for d in details[5:]),
+                body_hits=None if solid else sum(d["hit"] for d in details[5:]),
             )
             frames.append(row)
             overlay.append(
                 dict(
                     frame=i,
+                    phase=segment,
+                    speed=max((d["speed_mps"] or 0 for d in details), default=0),
                     targets=[p.tolist() if p is not None else None for p in targets],
                     errors=[d["error_cm"] for d in details],
                     **{
@@ -188,11 +248,15 @@ def quality(samples):
     # Unbound auto markers count as misses, including when the engine reports support.
     result = precision(samples)
     measured = sum(s["measured"] for s in samples)
-    return result | dict(
-        hits=sum(s["hit"] for s in samples),
-        unbound=sum(not s["bound"] for s in samples),
-        measured_pct=percent(measured, len(samples)),
-        false_support=sum(s["measured"] and not s["hit"] for s in samples),
+    return (
+        result
+        | extra(samples)
+        | dict(
+            hits=sum(s["hit"] for s in samples),
+            unbound=sum(not s["bound"] for s in samples),
+            measured_pct=percent(measured, len(samples)),
+            false_support=sum(s["measured"] and not s["hit"] for s in samples),
+        )
     )
 
 
@@ -233,49 +297,77 @@ def evaluate(root, jobs):
     save(root / "manifest.json", manifest)
     tasks, chapters = [], []
     cursor = 0
-    for name in plan():
+    for name in trial_names(manifest.get("suite", "original")):
         record = original["inputs"][name]
         tasks.append((root, source, record, manifest["trials"][name], cursor))
         chapters.append(dict(start_s=round(cursor / FPS, 3), trial=name, name=record["title"]))
         cursor += read(source / name / "input/rig.json")["frames"] - START
-    cases, frames, samples, groups = [], [], [], []
+    cases, frames, samples, groups, phases = [], [], [], [], []
     with ProcessPoolExecutor(max_workers=jobs) as pool:
         for task, (rows, points) in zip(tasks, pool.map(score_case, tasks), strict=True):
             record = task[2]
             manifest["trials"][record["name"]]["overlay"] = fingerprint(
                 root / record["name"] / "display.json"
             )
+            for ph in dict.fromkeys(r["phase"] for r in rows):
+                phase_rows = [r for r in rows if r["phase"] == ph]
+                subset = [s for s in points if s["phase"] == ph]
+                phases.append(dict(name=record["name"], phase=ph, **summary(phase_rows, subset)))
             cases.append(
                 dict(
                     name=record["name"],
                     family=record["family"],
                     model_pass=record.get("kinematics", {}).get("passed"),
-                    **summary(rows, points),
+                    calibration=rows[-1]["calibration"],
+                    control=record.get("control"),
+                    max_speed=max((s["speed_mps"] or 0 for s in points), default=0.0),
+                    active_frames=len(rows),
+                    **{k: v for k, v in phases[-1].items() if k not in ("name", "phase")},
                 )
             )
             frames.extend(rows)
             samples.extend(points)
             print("Scored", record["name"], flush=True)
+    diagnostics(root, [s for s in samples if s["name"] not in CONTROLS])
+    for ph in ("standing", "transition", "action"):
+        phase_rows = [r for r in frames if r["phase"] == ph and r["name"] not in CONTROLS]
+        if phase_rows:
+            phases.append(
+                dict(
+                    name="all",
+                    phase=ph,
+                    **summary(
+                        phase_rows,
+                        [s for s in samples if s["phase"] == ph and s["name"] not in CONTROLS],
+                    ),
+                )
+            )
+    action_samples = [s for s in samples if s["phase"] == "action"]
     for label in ("all", "solid", "chair", "prop", "cmu", "cmu_pass", "cmu_warning"):
         names = {
             c["name"]
             for c in cases
+            if c["name"] not in CONTROLS
             if label in ("all", c["family"])
             or (label == "cmu_pass" and c["model_pass"] is True)
             or (label == "cmu_warning" and c["model_pass"] is False)
         }
-        rows = [f for f in frames if f["name"] in names]
-        subset = [s for s in samples if s["name"] in names]
+        if not names:
+            continue
+        rows = [f for f in frames if f["name"] in names and f["phase"] == "action"]
+        subset = [s for s in action_samples if s["name"] in names]
         groups.append(dict(group=label, trials=len(names), **summary(rows, subset)))
+    cmu = {c["name"] for c in cases if c["family"] == "cmu"}
     roles = [
         dict(
             role=role,
-            **quality([s for s in samples if s["role"] == role and s["name"] in cmu_suite.INDEX]),
+            **quality([s for s in action_samples if s["role"] == role and s["name"] in cmu]),
         )
         for role in PATCHES + LOWER
     ]
     for key, rows in [
         ("cases", cases),
+        ("phases", phases),
         ("frames", frames),
         ("samples", samples),
         ("groups", groups),

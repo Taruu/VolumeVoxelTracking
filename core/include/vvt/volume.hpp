@@ -1,29 +1,70 @@
 #pragma once
 #include "tracker.hpp"
+#include <deque>
+#include <optional>
 
 namespace vvt {
-// Track independent regions of a fresh voxel snapshot. No links or pose constraints.
-// Selections are offsets from the initial cloud location in world-axis metres.
+enum class VolumeMode { V1, V2, V3 };
+enum class CalibrationState { Disabled, Collecting, Accepted, Rejected };
+struct MarkerOptions {
+  VolumeMode mode = VolumeMode::V1;
+  int standingFrames = 0;
+  bool recovery = true;
+};
+
+// Independent selections are offsets from the initial cloud location in world-axis metres.
 class VolumeMarkers {
+  using Cloud = std::vector<const VoxelSnapshot *>;
+  struct Feature {
+    uint64_t id;
+    Vec offset, normal;
+    Appearance color;
+  };
+  using Template = std::vector<Feature>;
+  struct History {
+    Vec position, velocity;
+    double confidence;
+  };
   struct Patch {
     double radius;
     double last = -INFINITY;
     Vec bias{}, context{};
     std::vector<std::pair<uint64_t, Vec>> samples;
+    Template original, recent;
+    Appearance seed;
+    std::deque<History> history;
+    Vec pending{}, calibrated{};
+    int confirm = 0, stable = 0;
+    bool recovered = false, interrupted = false;
+    explicit Patch(double r) : radius(r) {}
   };
+  struct Fit {
+    Vec shift{};
+    double score = 0, residual = 0;
+    int pairs = 0;
+    std::optional<Mat> rotation;
+  };
+  MarkerOptions options;
   std::vector<Selection> selections;
   std::vector<Patch> patches;
   std::vector<VirtualTracker> markers;
   size_t automatic, placed = 0;
   bool initialized = false;
   double previous = -INFINITY;
-  using Cloud = std::vector<const VoxelSnapshot *>;
+  int collected = 0;
+  CalibrationState calibration;
   void initialize(const Cloud &cloud);
+  bool calibrate(const Cloud &cloud);
+  static Template capture(const Cloud &cloud, Vec point);
+  static Fit fit(const Template &model, const Cloud &cloud, Vec point, double gate, bool rotate);
+  double refine(size_t i, const Cloud &cloud, Vec &point, double dt, double gap);
 
 public:
-  // Returned markers are in automatic selection order followed by the supplied regions.
-  explicit VolumeMarkers(size_t count, std::vector<Selection> regions = {});
+  explicit VolumeMarkers(size_t count, std::vector<Selection> regions = {},
+                         MarkerOptions options = {});
   const std::vector<VirtualTracker> &update(double time,
                                             const std::vector<VoxelSnapshot> &snapshot);
+  CalibrationState status() const { return calibration; }
+  bool recovered(size_t i) const { return patches.at(i).recovered; }
 };
 } // namespace vvt

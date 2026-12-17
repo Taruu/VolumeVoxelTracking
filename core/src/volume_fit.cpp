@@ -1,0 +1,280 @@
+#include "internal.hpp"
+#include "vvt/volume.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace vvt {
+namespace {
+Vec limited(Vec d, double limit) { return d * (limit / std::max(limit, cv::norm(d))); }
+// PCA of the local surface. Use the normal only if the two tangential directions
+// have enough spread to distinguish a surface from a line.
+template <class Points> Vec normal(const Points &cloud, Vec origin) {
+  Mat scatter = Mat::zeros();
+  Vec sum{};
+  int n = 0;
+  for (auto v : cloud) {
+    Vec d = v->position - origin;
+    if (d.dot(d) > .0064)
+      continue;
+    sum += d;
+    scatter += d * d.t();
+    ++n;
+  }
+  if (n < 5)
+    return {};
+  scatter -= Mat(sum * sum.t()) * (1. / n);
+  Vec values;
+  Mat axes;
+  cv::eigen(scatter, values, axes);
+  if (values[1] < .0001 || values[2] > .5 * values[1])
+    return {};
+  return {axes(2, 0), axes(2, 1), axes(2, 2)};
+}
+} // namespace
+
+bool VolumeMarkers::calibrate(const Cloud &cloud) {
+  if (cloud.size() < 20)
+    return false;
+  double floor = INFINITY, top = -INFINITY;
+  for (auto v : cloud) {
+    floor = std::min(floor, v->position[1]);
+    top = std::max(top, v->position[1]);
+  }
+  if (top - floor < .6)
+    return false;
+  Vec upper{};
+  int count = 0;
+  for (auto v : cloud)
+    if (v->position[1] > top - .43) {
+      upper += v->position;
+      ++count;
+    }
+  if (count < 6)
+    return false;
+  upper /= double(count);
+  // Principal horizontal axis across the upper cloud, oriented towards +X.
+  double xx = 0, zz = 0, xz = 0;
+  for (auto v : cloud) {
+    Vec d = v->position - upper;
+    if (v->position[1] < top - .6 || d.dot(d) > .36)
+      continue;
+    xx += d[0] * d[0];
+    zz += d[2] * d[2];
+    xz += d[0] * d[2];
+  }
+  double yaw = .5 * std::atan2(2 * xz, xx - zz);
+  Vec side(std::cos(yaw), 0, std::sin(yaw)), forward(-side[2], 0, side[0]);
+  Vec origin = upper - Vec(0, 0, .065);
+  origin[1] = floor + .85;
+  for (size_t j = 0; j < selections.size(); ++j) {
+    auto s = selections[j];
+    Vec seed = origin + side * s.center[0] + forward * (s.center[2] + .08) + Vec(0, s.center[1], 0);
+    auto &p = patches[automatic + j];
+    auto &m = markers[automatic + j];
+    // Prefer locally consistent material around each neutral seed.
+    double best = 0;
+    Appearance color;
+    for (auto a : cloud) {
+      Vec d = a->position - seed;
+      if (d.dot(d) > s.radius * s.radius * 1.6)
+        continue;
+      double weight = 0;
+      for (auto b : cloud) {
+        Vec delta = b->position - a->position;
+        if (delta.dot(delta) < .0049)
+          weight += 1. / (1 + 12 * a->appearance.difference(b->appearance));
+      }
+      weight /= 1 + 2 * d.dot(d) / (s.radius * s.radius);
+      if (weight > best) {
+        best = weight;
+        color = a->appearance;
+      }
+    }
+    if (best > 0 && (!p.stable || p.seed.difference(color) < .2))
+      m.appearance = color;
+    m.position = p.stable ? (seed + p.calibrated * p.stable) / (p.stable + 1.) : seed;
+  }
+  return true;
+}
+
+VolumeMarkers::Template VolumeMarkers::capture(const Cloud &cloud, Vec point) {
+  Template model;
+  size_t count = std::min<size_t>(16, cloud.size());
+  for (size_t i = 0; i < count; ++i) {
+    auto v = cloud[i * cloud.size() / count];
+    model.push_back({v->id, v->position - point, normal(cloud, v->position), v->appearance});
+  }
+  return model;
+}
+
+VolumeMarkers::Fit VolumeMarkers::fit(const Template &model, const Cloud &cloud, Vec point,
+                                      double gate, bool rotate) {
+  Fit best;
+  if (model.empty() || cloud.size() < 4)
+    return best;
+  Vec offset{};
+  Mat R = Mat::eye();
+  for (int pass = 0; pass < (rotate ? 3 : 1); ++pass) {
+    std::vector<Vec> from, to;
+    std::vector<uint64_t> used;
+    Vec residual{};
+    double weight = 0, errors = 0, colors = 0;
+    for (auto &feature : model) {
+      Vec guess = R * feature.offset + offset;
+      double cost = gate * gate;
+      const VoxelSnapshot *match = nullptr;
+      for (auto v : cloud) {
+        Vec d = v->position - point - guess;
+        double d2 = d.dot(d);
+        if (d2 >= gate * gate)
+          continue;
+        double color = feature.color.difference(v->appearance);
+        if (color > .38)
+          continue;
+        double merit = (d2 + .004 * color) * (v->id == feature.id ? .35 : 1.);
+        if (merit < cost) {
+          cost = merit;
+          match = v;
+        }
+      }
+      if (!match || std::find(used.begin(), used.end(), match->id) != used.end())
+        continue;
+      Vec target = match->position - point;
+      Vec d = target - guess;
+      double distance = cv::norm(d);
+      double agreement = 1. / (1 + 8 * feature.color.difference(match->appearance));
+      double w = agreement / std::max(1., distance / .025);
+      Vec n = R * feature.normal;
+      // Robust point-to-plane residual with a tangential point-to-point term.
+      residual += w * (d + .5 * (d.dot(n) * n - d * n.dot(n)));
+      weight += w;
+      errors += distance;
+      colors += agreement;
+      used.push_back(match->id);
+      if (distance <= .045) {
+        from.push_back(feature.offset);
+        to.push_back(target);
+      }
+    }
+    if (used.size() < 3)
+      break;
+    double error = errors / used.size();
+    Fit trial;
+    trial.shift = offset + residual / weight;
+    trial.pairs = int(used.size());
+    trial.residual = error;
+    trial.score =
+        (.55 * used.size() / model.size() + .45 * colors / used.size()) * std::exp(-error / .085);
+    if (!rotate || from.size() < 6 || from.size() * 2 < model.size()) {
+      if (!pass)
+        best = trial;
+      break;
+    }
+    auto turn = rigid(from, to);
+    if (!turn) {
+      if (!pass)
+        best = trial;
+      break;
+    }
+    Vec shift{};
+    for (size_t i = 0; i < from.size(); ++i)
+      shift += to[i] - *turn * from[i];
+    shift /= double(from.size());
+    double rms = 0;
+    for (size_t i = 0; i < from.size(); ++i) {
+      Vec d = to[i] - shift - *turn * from[i];
+      rms += d.dot(d);
+    }
+    rms = std::sqrt(rms / from.size());
+    // Reject featureless planar fits and excessive rotations.
+    Mat spread = Mat::zeros();
+    Vec mean{};
+    for (auto f : from)
+      mean += f;
+    mean /= double(from.size());
+    for (auto f : from) {
+      Vec d = f - mean;
+      spread += d * d.t();
+    }
+    Vec eig;
+    cv::eigen(spread, eig);
+    if (rms > .012 || eig[2] < .035 * eig[0] || cv::trace(*turn) < 2.72) {
+      if (!pass)
+        best = trial;
+      break;
+    }
+    trial.rotation = *turn;
+    trial.shift = shift;
+    best = trial;
+    R = *turn;
+    offset = shift;
+    if (rms < 1.e-6)
+      break;
+  }
+  return best;
+}
+
+double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt, double gap) {
+  auto &p = patches[i];
+  auto &m = markers[i];
+  bool missing = p.interrupted;
+  double travel = cv::norm(m.velocity) * dt;
+  double extra = std::min(.15, travel * .7 + std::max(0., gap - dt) * .4);
+  double reach = p.radius + .08 + extra;
+  Cloud nearby;
+  for (auto v : cloud) {
+    Vec d = v->position - point;
+    if (d.dot(d) < reach * reach && p.seed.difference(v->appearance) < .45)
+      nearby.push_back(v);
+  }
+  double gate = std::min(.12, .068 + extra * .45);
+  Fit fixed = fit(p.original, nearby, point, gate, options.mode == VolumeMode::V3 && !missing);
+  Fit recent = fit(p.recent, nearby, point, gate, false);
+  if (missing && options.recovery && fixed.score < .33) {
+    // Test separated, appearance-compatible candidates against the frozen seed.
+    Cloud tested;
+    for (auto v : cloud) {
+      if (tested.size() >= 12)
+        break;
+      if (p.seed.difference(v->appearance) > .16 ||
+          cv::norm(v->position - point) > .22 + std::min(.55, gap))
+        continue;
+      if (std::any_of(tested.begin(), tested.end(),
+                      [&](auto q) { return cv::norm(q->position - v->position) < .09; }))
+        continue;
+      tested.push_back(v);
+      Cloud local;
+      for (auto q : cloud)
+        if (cv::norm(q->position - v->position) < p.radius + .06 &&
+            p.seed.difference(q->appearance) < .35)
+          local.push_back(q);
+      auto candidate = fit(p.original, local, v->position, gate, false);
+      if (candidate.score > fixed.score + .05) {
+        point = v->position;
+        fixed = candidate;
+        recent = fit(p.recent, local, point, gate, false);
+      }
+    }
+  }
+  if (missing && options.recovery && (fixed.score < .29 || fixed.pairs < 3))
+    return 0;
+  if (fixed.rotation && fixed.score > .58 && recent.score > .42) {
+    Vec omega;
+    cv::Rodrigues(*fixed.rotation * m.rotation.t(), omega);
+    m.angularVelocity = omega / dt;
+    m.rotation = *fixed.rotation;
+    m.rotationValid = true;
+  }
+  Vec correction = (recent.score * recent.shift + fixed.score * fixed.shift) /
+                   std::max(.01, recent.score + fixed.score);
+  point += limited(correction, .055) * (missing ? .9 : (i < automatic ? .20 : .42));
+  double inertia = std::exp(-cv::norm(point - m.position - m.velocity * dt) / (.09 + travel));
+  double score = .40 * fixed.score + .38 * recent.score + .22 * inertia;
+  if (!p.history.empty() && p.history.back().confidence > .55 && !missing) {
+    const auto &last = p.history.back();
+    double innovation = cv::norm(point - last.position - last.velocity * dt);
+    score *= 1. - .15 * std::clamp((innovation - .04) / .16, 0., 1.);
+  }
+  return score;
+}
+} // namespace vvt

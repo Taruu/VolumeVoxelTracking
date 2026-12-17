@@ -2,9 +2,9 @@
 
 Track independent virtual markers on moving 3D surfaces using a local C++20 CPU engine. Four simulated cameras feed two stereo pairs. The engine reconstructs persistent voxels, and each marker follows nearby geometry and color. The Python lab renders inputs, measures tracking error and creates chaptered test videos.
 
-**Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. The current markers estimate translation. The next experiment adds local rotation and persistent patch templates. The articulated body solver remains available for comparisons.
+**Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. V2 uses persistent templates and optional standing calibration. V3 tests local rigid registration. The articulated body solver remains a separate experiment.
 
-[Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [Benchmark results](docs/volume-markers.md)
+[Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [228-trial comparison](docs/volume-v2.md)
 
 ## Build on Linux
 
@@ -70,7 +70,19 @@ Use `--list` to inspect work before running, `--cases` to select exact case name
 
 ## Independent virtual volume trackers
 
-Include [vvt/volume.hpp](core/include/vvt/volume.hpp) and call `VolumeMarkers::update(time, engine.snapshot())` after processing each camera set. Construct a new marker set for each sequence. Automatic patches and user-specified offsets move independently. Marker rotations are currently invalid. The [next steps](docs/volume-tracking-plan.md) cover registration, placement, confidence and recovery.
+Include [vvt/volume.hpp](core/include/vvt/volume.hpp) and call `VolumeMarkers::update(time, engine.snapshot())` after processing each camera set. Construct a new marker set for each sequence. Automatic patches and user-specified offsets move independently. V1 remains the default. V2 estimates positions and confirms recovery over three observations. V3 provides an experimental rotation estimate whose reliability depends on surface detail.
+
+The [matched V2 comparison](docs/volume-v2.md) covers 107 original trials, 101 standing starts and 20 stress tests. With standing calibration, V2 kept 50.3% of patch samples and 61.9% of named regions within 10 cm during the actions. V1 scored 45.0% and 24.6% on the same recordings.
+
+Run the full matrix from the activated environment. The optional second argument reuses a completed voxel benchmark.
+
+```sh
+bash scripts/volume-v2.sh runs/volume-v2
+# Or reuse local inputs
+bash scripts/volume-v2.sh runs/volume-v2-reuse runs/voxel-first
+```
+
+Open `results/review.html` inside the chosen directory. The 1080p30 comparison shows four camera feeds, three marker overlays, reference errors and measured CPU timings. All generated recordings, CSV files and movies stay under `runs/`.
 
 Run `python -m sandbox.volume_bench --source runs/voxel-first --out runs/volume-first` after the voxel benchmark below. The [volume marker benchmark](docs/volume-markers.md) tracks five free patches plus five independent regions on the moving person. Open `review.html` to loop any CMU window or `demo.mp4` for the continuous four-camera replay with errors, CPU load and per-frame timings.
 

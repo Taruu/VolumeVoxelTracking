@@ -1,6 +1,6 @@
-# Independent virtual trackers on voxel volumes
+# V1 baseline for independent volume trackers
 
-[Next implementation steps](volume-tracking-plan.md) · [Technology and data](requirements.md)
+[V2 and V3 comparison](volume-v2.md) · [Development plan](volume-tracking-plan.md) · [Technology and data](requirements.md)
 
 The primary test asks whether a marker stays on the same material point as a volume moves. The second test asks whether independent selections stay near the hip, knees and feet. Both read fresh stereo voxels. They share no joint graph, bone lengths, pose solver or body orientation estimate.
 

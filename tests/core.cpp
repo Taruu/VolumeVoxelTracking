@@ -520,3 +520,92 @@ TEST(VolumeMarkers, SelectionsLoseAndRecoverIndependently) {
   EXPECT_THROW(VolumeMarkers(0), std::invalid_argument);
   EXPECT_THROW(VolumeMarkers(0, {{{0, 0, 0}, NAN}}), std::invalid_argument);
 }
+
+namespace {
+std::vector<VoxelSnapshot> patchCloud(bool flat = false) {
+  std::vector<VoxelSnapshot> points;
+  for (int i = 0; i < 12; ++i)
+    points.push_back({points.size() + 1,
+                      0,
+                      {.02 * (i % 3 - 1), .02 * (i / 3 % 2), flat ? 0. : .026 * (i / 6)},
+                      1,
+                      0,
+                      {{static_cast<uchar>(80 + 10 * i), 50, 180}, true}});
+  return points;
+}
+} // namespace
+
+TEST(VolumeMarkers, TemplateSurvivesReplacementAndConfirmsOnlyConsecutiveSupport) {
+  VolumeMarkers tracking(1, {}, {VolumeMode::V2});
+  auto cloud = patchCloud();
+  auto seed = tracking.update(0, cloud)[0];
+  Vec shift(.025, .01, -.015);
+  for (auto &v : cloud) {
+    v.position += shift;
+    v.id += 100;
+  }
+  auto moved = tracking.update(.033, cloud)[0];
+  EXPECT_LT(cv::norm(moved.position - seed.position - shift), .01);
+  EXPECT_EQ(moved.state, State::Tracking);
+  EXPECT_FALSE(moved.rotationValid);
+  EXPECT_EQ(tracking.update(.066, {})[0].state, State::Predicted);
+  EXPECT_EQ(tracking.update(.30, {})[0].state, State::Lost);
+  for (double t : {.33, .36})
+    EXPECT_EQ(tracking.update(t, cloud)[0].state, State::Lost);
+  tracking.update(.39, {});
+  for (double t : {.42, .45})
+    EXPECT_EQ(tracking.update(t, cloud)[0].state, State::Lost);
+  auto back = tracking.update(.48, cloud)[0];
+  EXPECT_EQ(back.id, seed.id);
+  EXPECT_EQ(back.state, State::Tracking);
+  EXPECT_TRUE(tracking.recovered(0));
+  tracking.update(.51, cloud);
+  EXPECT_FALSE(tracking.recovered(0));
+}
+
+TEST(VolumeMarkers, RigidFitRejectsDegenerateRotation) {
+  for (bool flat : {false, true}) {
+    VolumeMarkers tracking(1, {}, {VolumeMode::V3});
+    auto cloud = patchCloud(flat);
+    auto seed = tracking.update(0, cloud)[0];
+    Mat turn;
+    cv::Rodrigues(Vec(0, .1, 0), turn);
+    Vec step(.012, 0, 0);
+    for (auto &v : cloud)
+      v.position = turn * (v.position - seed.position) + seed.position + step;
+    auto pose = tracking.update(.033, cloud)[0];
+    EXPECT_EQ(pose.state, State::Tracking);
+    EXPECT_LT(cv::norm(pose.position - seed.position - step), .006);
+    EXPECT_EQ(pose.rotationValid, !flat);
+    if (!flat)
+      EXPECT_LT(cv::norm(pose.rotation - turn), 1.e-6);
+  }
+}
+
+TEST(VolumeMarkers, CalibrationSelectsDistinctSupportAndNeverRestarts) {
+  std::vector<Selection> selections{{{-.12, -.84, 0}, .14}, {{.12, -.84, 0}, .14}};
+  VolumeMarkers tracking(0, selections, {VolumeMode::V2, 30});
+  std::vector<VoxelSnapshot> points;
+  for (double x : {-.12, .12})
+    for (double y : {0., 1.65})
+      for (auto p : patchCloud()) {
+        p.id = points.size() + 1;
+        p.position += Vec(x, y, 0);
+        points.push_back(p);
+      }
+  VolumeMarkers failed(0, selections, {VolumeMode::V2, 30});
+  for (int k = 0; k < 30; ++k) {
+    EXPECT_EQ(tracking.status(), CalibrationState::Collecting);
+    auto result = tracking.update(k / 30., points);
+    failed.update(k / 30., {});
+    for (auto id : result[0].voxelIDs)
+      EXPECT_EQ(std::count(result[1].voxelIDs.begin(), result[1].voxelIDs.end(), id), 0);
+  }
+  EXPECT_EQ(tracking.status(), CalibrationState::Accepted);
+  EXPECT_EQ(failed.status(), CalibrationState::Rejected);
+  for (auto &m : tracking.update(1, points))
+    EXPECT_EQ(m.state, State::Tracking);
+  for (auto &m : failed.update(1, points))
+    EXPECT_EQ(m.state, State::Lost);
+  EXPECT_THROW(VolumeMarkers(1, {}, {VolumeMode::V2, -1}), std::invalid_argument);
+}
