@@ -62,9 +62,10 @@ def layout(number, suite, case, label, modes):
     title(img, "2 PAIRS", 432, 146, 19, GRAY, True, True)
     guarded = "v4" in modes
     last = "V4    /    Adaptive context" if guarded else "V3    /    Rigid fit"
-    for k, (x, label) in enumerate(
-        zip(XS, ("V1    /    Centroid", "V2    /    Template", last), strict=True)
-    ):
+    middle = "V2    /    Template"
+    if "v5" in modes:
+        middle, last = "V4    /    Adaptive context", "V5    /    Local memory"
+    for k, (x, label) in enumerate(zip(XS, ("V1    /    Centroid", middle, last), strict=True)):
         title(img, label, x, 140, 26, STYLE[k], True)
         cv.line(img, (x, 184), (x + W, 184), STYLE[k], 3)
         for j, name in enumerate(LABELS):
@@ -122,7 +123,7 @@ def panel(img, x, board, project, row, data, case, history=None):
             label, color = "Pred", GOLD
         elif err is None:
             label, color = "N/A", GRAY
-        elif j < 5 and data["patch_hits"] is None:
+        elif data["patch_hits" if j < 5 else "body_hits"] is None:
             label, color = "Seed", BLUE
         else:
             label, color = f"{err:.1f}", MINT if err <= 10 else RED
@@ -195,6 +196,19 @@ def panel(img, x, board, project, row, data, case, history=None):
                 cloud[y + 7 - span : y + 7, W - 8 - 11 * j - 9 : W - 8 - 11 * j] = col
         value(cloud, 4, H - 34, "Hits   ·   1 s", 16, GRAY)
         if x == XS[-1]:
+            if "memory" in markers[0]:
+                memory = [m["memory"] for m in markers]
+                cells = round(np.mean([m["cells"] for m in memory]))
+                supported = sum(m["views"] >= 2 for m in memory)
+                learning = sum(m["evidence"]["updated"] for m in markers)
+                value(
+                    img,
+                    x,
+                    918,
+                    f"Cells / marker   {cells}      Flow   {supported}      Learning   {learning}",
+                    17,
+                    BLUE,
+                )
             ambiguous = sum(m["evidence"]["ambiguous"] for m in markers)
             if ambiguous and row["calibration"] != "rejected":
                 cloud[6:37, 5:190] = INK

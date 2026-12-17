@@ -119,7 +119,11 @@ int main(int argc, char **argv) try {
     for (auto &s : vol.at("regions"))
       regions.push_back({placed ? Vec{} : vec(s.at("offset")), s.at("radius")});
     std::string mode = vol.value("mode", "v1");
-    if (mode == "all" || mode == "compare") {
+    if (mode == "memory" || mode == "stages") {
+      versions = {"v1", "v4", "v5"};
+      if (mode == "stages")
+        versions.insert(versions.end(), {"v5_1", "v5_2", "v5_3", "v5_4"});
+    } else if (mode == "all" || mode == "compare") {
       versions = {"v1", "v2", mode == "all" ? "v3" : "v4"};
       if (mode == "compare" && vol.value("ablation", false))
         versions.push_back("v4_raw");
@@ -136,10 +140,15 @@ int main(int argc, char **argv) try {
         algorithm = VolumeMode::V3;
       else if (version == "v4" || version == "v4_raw")
         algorithm = VolumeMode::V4;
+      else if (version == "v5" || version == "v5_1" || version == "v5_2" || version == "v5_3" ||
+               version == "v5_4")
+        algorithm = VolumeMode::V5;
       else
         throw std::invalid_argument("Unknown volume mode");
       MarkerOptions options{algorithm, vol.value("standing_frames", 0),
                             version != "v4_raw" && vol.value("recovery", true)};
+      if (algorithm == VolumeMode::V5)
+        options.stage = version.size() == 4 ? version.back() - '0' : 5;
       if (placed)
         for (auto &s : vol.at("regions")) {
           auto &id = s.at("voxel_id");
@@ -230,7 +239,7 @@ int main(int argc, char **argv) try {
       static const std::vector<VirtualTracker> empty;
       auto &pts = (i < settings.at("volume_markers").value("start_frame", 0))
                       ? empty
-                      : markers[k].update(frames.time, engine.snapshot());
+                      : markers[k].update(frames.time, engine.snapshot(), &rig, &frames);
       measured[k] = {&pts, elapsed(stamp), (std::clock() - before) * 1000. / CLOCKS_PER_SEC};
     }
     const auto *anchors =
@@ -291,12 +300,21 @@ int main(int argc, char **argv) try {
         json marker = serialize(v);
         marker["support_ids"] = v.voxelIDs;
         marker["recovered"] = markers[j].recovered(v.id - 1);
-        if (versions[j] == "v4" || versions[j] == "v4_raw") {
+        if (versions[j] == "v4" || versions[j] == "v4_raw" || versions[j].starts_with("v5")) {
           const auto &ev = markers[j].evidence(v.id - 1);
           marker["evidence"] = {
               {"id_motion", array(ev.idMotion)}, {"centroid_motion", array(ev.centroidMotion)},
               {"best_cost", ev.bestCost},        {"alternate_cost", ev.alternateCost},
               {"ambiguous", ev.ambiguous},       {"updated", ev.updated}};
+          if (versions[j].starts_with("v5")) {
+            marker["memory"] = {
+                {"cells", ev.cells},           {"groups", ev.groups},
+                {"agreement", ev.agreement},   {"drift", ev.drift},
+                {"original_fit", ev.original}, {"hypotheses", ev.hypotheses},
+                {"views", ev.views},           {"raw_confidence", ev.rawConfidence},
+                {"extent", ev.extent},         {"estimated_speed", cv::norm(v.velocity)},
+                {"elapsed", ev.elapsed}};
+          }
         }
         entry["volume_markers"].push_back(std::move(marker));
       }

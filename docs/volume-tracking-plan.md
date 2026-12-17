@@ -4,6 +4,12 @@
 
 [V4 results and surface placement](volume-v4.md) · [V2 comparison and reproducible protocol](volume-v2.md) · [V1 baseline](volume-markers.md) · [Requirements and data](requirements.md) · [Original voxel tests](voxel-benchmark.md)
 
+## V5 status and next experiment
+
+[Five V5 stages](volume-v5.md) now cover private local maps, robust translation from spatial groups, competing motion hypotheses, multi-view correspondence and confidence calibration. Camera support produced the largest movement gain. Investigate false returns and lost samples before changing the default.
+
+The next candidate should share trusted positions between trackers. The [distance experiment](volume-v5.md#sharing-positions-between-trackers) tested every marker pair without anatomical labels. Start with a read-only exchange of reliable positions after independent updates. Learn a distance interval for stable pairs and let the interval widen or expire with relative motion. Use a neighbor to propose a location for fresh voxel matching. Never count that proposal as a measurement or train a template from a neighbor alone. Compare against independent V5 on the same recordings, including separation, incorrect sender identity and prolonged occlusion. Inspect both rescued and spoiled hits across full trajectories. Keep the 40 additional long-motion, bending, contact and camera tests as future work.
+
 ## Baseline and failure modes
 
 The V1 [C++ marker update](../core/src/volume.cpp) combines persistent voxel ID displacement with two color-weighted centroid changes. It reports position, velocity, supporting IDs and state. Marker orientation remains invalid. The separate 15-node graph is a comparison experiment.

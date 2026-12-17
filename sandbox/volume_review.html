@@ -80,14 +80,16 @@ for (const button of chapters) button.onclick = () => {
 const get = id => document.getElementById(id);
 get("playback").onchange = e => video.playbackRate = Number(e.target.value);
 const search = document.querySelector("input[type=search]");
-if (get("change")) get("mode").value = "v4";
+const defaultMode = "<!-- default_mode -->";
+const baselineMode = "<!-- baseline_mode -->";
+if (get("change")) get("mode").value = defaultMode;
 if (get("suite").options.length === 2 && get("suite").options[1].value === "placed") {
   for (const id of ["suite", "calibration"]) get(id).closest("label").hidden = true;
 }
 function filter() {
   const changeFilter = get("change");
   if (changeFilter) {
-    const baseline = get("mode").value === "v2";
+    const baseline = get("mode").value === baselineMode;
     for (const option of changeFilter.options) {
       if (["better", "worse"].includes(option.value)) option.disabled = baseline;
     }

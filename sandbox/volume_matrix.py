@@ -17,10 +17,14 @@ from .volume_inputs import names, START, STAND
 
 MODES = ("v1", "v2", "v3")
 GUARDED = ("v1", "v2", "v4")
+MEMORY = ("v1", "v4", "v5")
+STAGES = MEMORY + ("v5_1", "v5_2", "v5_3", "v5_4")
 SUITES = ("original", "calibrated", "stress")
 
 
 def compared_modes(root):
+    if any((root / s / "v5/manifest.json").is_file() for s in ("original", "placed")):
+        return MEMORY
     return (
         GUARDED
         if any((root / s / "v4/manifest.json").is_file() for s in ("original", "placed"))
@@ -68,8 +72,9 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
             raise ValueError("Placement requires all 101 original human recordings")
         info["suite"] = "placed"
     info["recovery"] = recovery
-    shared = mode in ("all", "compare")
-    modes = {"all": MODES, "compare": GUARDED}.get(mode, (mode,))
+    comparisons = {"all": MODES, "compare": GUARDED, "memory": MEMORY, "stages": STAGES}
+    shared = mode in comparisons
+    modes = comparisons.get(mode, (mode,))
     ablation = mode == "compare" and suite == "calibrated" and repeat == 0
     if ablation:
         modes += ("v4_raw",)
@@ -177,14 +182,15 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate", choices=("v3", "v4"), default="v3")
+    parser.add_argument("--candidate", choices=("v3", "v4", "v5"), default="v3")
+    parser.add_argument("--passes", type=int, choices=(1, 3), default=3)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--original", type=Path, default=ROOT / "runs/voxel-v1")
     parser.add_argument("--calibrated", type=Path, required=True)
     parser.add_argument("--stress", type=Path, required=True)
     parser.add_argument("--binary", type=Path, default=ROOT / "build/release/replay")
     args = parser.parse_args()
-    for repeat in range(3):
+    for repeat in range(args.passes):
         for suite in SUITES:
             root = args.out / suite
             if (root / f"timing-{repeat}.csv").exists():
@@ -197,7 +203,7 @@ def main():
                 ):
                     raise ValueError(f"{suite}: incompatible cached comparison")
                 continue
-            mode = "compare" if args.candidate == "v4" else "all"
+            mode = {"v3": "all", "v4": "compare", "v5": "memory"}[args.candidate]
             replay(getattr(args, suite), root, args.binary, suite, mode, repeat)
 
 

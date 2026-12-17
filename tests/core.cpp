@@ -252,7 +252,9 @@ protected:
                      {"left_foot", {-.14, 0, 0}, .06},
                      {"right_foot", {.14, 0, 0}, .06}},
                     {{0, 1}, {0, 2}, {1, 3}, {2, 4}},
-                    {}, {0, 1, 0}, {0, .35, 0}};
+                    {},
+                    {0, 1, 0},
+                    {0, .35, 0}};
   std::vector<VoxelSnapshot> points;
   void ring(Vec center, uint64_t group = 1) {
     for (int k = 0; k < 24; ++k) {
@@ -684,7 +686,7 @@ TEST(VolumeMarkers, RecoveryControlSkipsConfirmation) {
 }
 
 TEST(VolumeMarkers, FirstFrameSurfacePickIgnoresNeutralOffsetsAndDoesNotSnap) {
-  for (auto mode : {VolumeMode::V1, VolumeMode::V2, VolumeMode::V4}) {
+  for (auto mode : {VolumeMode::V1, VolumeMode::V2, VolumeMode::V4, VolumeMode::V5}) {
     auto points = patchCloud();
     MarkerOptions opts{mode, 0, true, {points[0].id, std::nullopt, 500}};
     VolumeMarkers tracking(1, {{{2., 3., 1.}, .09}, {{}, .09}, {{}, .09}}, opts);
@@ -709,4 +711,92 @@ TEST(VolumeMarkers, FirstFrameSurfacePickIgnoresNeutralOffsetsAndDoesNotSnap) {
                std::invalid_argument);
   EXPECT_THROW(VolumeMarkers(0, {{{}, .09}}, {VolumeMode::V4, 0, true, {1, 2}}),
                std::invalid_argument);
+}
+
+TEST(VolumeMarkers, MemoryRequiresThreeGoodMeasurementsAndSurvivesOcclusion) {
+  VolumeMarkers tracking(1, {}, {VolumeMode::V5});
+  auto cloud = patchCloud();
+  auto seed = tracking.update(0, cloud)[0];
+  const int count = tracking.evidence(0).cells;
+  ASSERT_GE(count, 4);
+  for (int j = 1; j <= 3; j++) {
+    tracking.update(j / 30., cloud);
+    EXPECT_EQ(tracking.evidence(0).updated, j == 3);
+    EXPECT_GE(tracking.evidence(0).groups, 2);
+    EXPECT_LE(tracking.evidence(0).hypotheses, 3);
+  }
+  EXPECT_EQ(tracking.update(.4, {})[0].state, State::Lost);
+  EXPECT_EQ(tracking.evidence(0).cells, count);
+  EXPECT_FALSE(tracking.evidence(0).updated);
+  for (auto &v : cloud)
+    v.id += 100;
+  for (double t : {.43, .46})
+    EXPECT_EQ(tracking.update(t, cloud)[0].state, State::Lost);
+  auto back = tracking.update(.49, cloud)[0];
+  EXPECT_EQ(back.state, State::Tracking);
+  EXPECT_EQ(back.id, seed.id);
+  EXPECT_TRUE(tracking.recovered(0));
+  EXPECT_FALSE(tracking.evidence(0).updated);
+  EXPECT_LT(cv::norm(back.position - seed.position), .005);
+}
+
+TEST(VolumeMarkers, PrivateMapsStayBoundedAndIndependent) {
+  std::vector<VoxelSnapshot> points;
+  for (int i = 0; i < 2; ++i)
+    for (int x = -4; x <= 4; ++x)
+      for (int y = -4; y <= 4; ++y)
+        points.push_back(
+            {points.size() + 1, 0, {i * .8 + x * .025, y * .025, 1.}, 1, 0, {{90, 60, 130}, true}});
+  VolumeMarkers t(0, {{{}, .12}, {{}, .12}}, {VolumeMode::V5, 0, true, {41, 122}});
+  auto start = t.update(0, points);
+  for (int j = 1; j <= 15; ++j) {
+    for (auto &p : points)
+      if (p.id <= 81)
+        p.position[1] += .011;
+    auto current = t.update(j / 30., points);
+    EXPECT_NEAR(current[0].position[1] - start[0].position[1], j * .011, .015);
+    EXPECT_LT(cv::norm(current[1].position - start[1].position), .002);
+    for (int i : {0, 1}) {
+      EXPECT_LE(t.evidence(i).cells, 48);
+      EXPECT_GE(t.evidence(i).cells, 16);
+    }
+  }
+  EXPECT_THROW(VolumeMarkers(1, {}, {VolumeMode::V5, 0, true, {}, 6}), std::invalid_argument);
+}
+
+TEST(VolumeMarkers, CamerasRequireAlignedTexturedPairsAndOwnPreviousPixels) {
+  auto rig = testRig();
+  auto cloud = patchCloud();
+  for (auto &v : cloud)
+    v.position[2] += 2.5;
+  VolumeMarkers full(1, {}, {VolumeMode::V5}), raw(1, {}, {VolumeMode::V5, 0, true, {}, 4});
+  auto before = target(0);
+  full.update(0, cloud, &rig, &before);
+  raw.update(0, cloud, &rig, &before);
+  before.frames[0].gray.setTo(0);
+  auto after = target(.033);
+  for (auto &f : after.frames) {
+    cv::Mat shifted = cv::Mat::zeros(f.gray.size(), CV_8U);
+    f.gray(cv::Rect(0, 0, 156, 90)).copyTo(shifted(cv::Rect(4, 0, 156, 90)));
+    f.gray = shifted;
+  }
+  auto a = full.update(.033, cloud, &rig, &after)[0];
+  auto b = raw.update(.033, cloud, &rig, &after)[0];
+  EXPECT_EQ(full.evidence(0).views, 2);
+  EXPECT_EQ(a.position, b.position);
+  EXPECT_EQ(full.evidence(0).rawConfidence, b.confidence);
+  EXPECT_NE(a.confidence, b.confidence);
+  EXPECT_THROW(full.update(.066, cloud, &rig, &after), std::invalid_argument);
+  after.time = .066;
+  after.frames[1].gray.release();
+  full.update(.066, cloud, &rig, &after);
+  EXPECT_EQ(full.evidence(0).views, 0);
+  auto returned = target(.099);
+  full.update(.099, cloud, &rig, &returned);
+  EXPECT_EQ(full.evidence(0).views, 0);
+  auto uniform = blank(.132);
+  full.update(.132, cloud, &rig, &uniform);
+  uniform.time = .165;
+  full.update(.165, cloud, &rig, &uniform);
+  EXPECT_EQ(full.evidence(0).views, 0);
 }

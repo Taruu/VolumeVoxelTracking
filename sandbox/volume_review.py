@@ -54,7 +54,8 @@ def review(root, meta=None, chapters=None):
         }
     rows = []
     modes = list(next(iter(meta.values())))
-    guarded = "v4" in modes and "v2" in modes
+    baseline = "v4" if "v5" in modes else "v2"
+    guarded = baseline in modes and "v4" in modes and len(modes) > 1
     if guarded:
         links.update(recovery="Recovery", episodes="Episodes")
     placed = list(meta) == ["placed"]
@@ -67,6 +68,12 @@ def review(root, meta=None, chapters=None):
             "episodes": "Episodes",
             "failures": "Failures",
         }
+    if placed and "v5" in modes:
+        links["confidence_audit"] = "Confidence"
+        if (root / "neighbor_proposals.csv").exists():
+            links.update(pair_distances="Distances", neighbor_proposals="Neighbor test")
+        if (root / "stages.csv").exists():
+            links["stages"] = "Stages"
     for suite, runs in meta.items():
         first = runs[modes[0]]
         inputs = read(Path(first["source"]) / "manifest.json")["inputs"]
@@ -85,7 +92,10 @@ def review(root, meta=None, chapters=None):
                 else ""
             )
             data = {
-                k: stats(run["cases"][i], runs["v2"]["cases"][i] if guarded and k != "v2" else None)
+                k: stats(
+                    run["cases"][i],
+                    runs[baseline]["cases"][i] if guarded and k != baseline else None,
+                )
                 for k, run in runs.items()
             }
             a, b = data[modes[0]]["scores"]
@@ -142,15 +152,22 @@ def review(root, meta=None, chapters=None):
             check=True,
         )
         page = page.replace("<video controls", '<video poster="poster.jpg" controls')
+    memory_guide = (
+        " Flow counts markers with camera support. Learning counts trusted map updates. Only V5 estimates the probability of a measured 10 cm hit."
+        if "v5" in modes
+        else ""
+    )
     for label, content in {
+        "default_mode": modes[-1],
+        "baseline_mode": baseline,
         "summary": summary,
         "change": (
-            '<label>Outcome <select id="change"><option value="">All</option><option value="better">All sets improved vs V2</option><option value="worse">Any set worse vs V2</option><option value="wrong">False recovery</option></select></label>'
+            f'<label>Outcome <select id="change"><option value="">All</option><option value="better">All sets improved vs {baseline.upper()}</option><option value="worse">Any set worse vs {baseline.upper()}</option><option value="wrong">False recovery</option></select></label>'
             if guarded
             else ""
         ),
         "guide": (
-            "<p>Changes below A and B are percentage points versus V2. Each one-second trace shows patch hits above region hits. False / rec. counts incorrect and total recovery events since the start of the chapter.</p>"
+            f"<p>Changes below A and B are percentage points versus {baseline.upper()}. Each one-second trace shows patch hits above region hits. False / rec. counts incorrect and total recovery events since the start of the chapter.{memory_guide}</p>"
             if guarded
             else ""
         ),

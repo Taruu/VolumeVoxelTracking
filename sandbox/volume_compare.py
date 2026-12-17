@@ -31,10 +31,10 @@ def rows(path):
         yield from csv.DictReader(stream)
 
 
-def timing(root, suite, cases):
+def timing(root, suite, cases, passes=3):
     expected = [(c["name"], i + START) for c in cases for i in range(c["active_frames"])]
     runs = {mode: [] for mode in compared_modes(root)}
-    for r in range(3):
+    for r in range(passes):
         data = {mode: [] for mode in runs}
         for row in rows(root / suite / f"timing-{r}.csv"):
             if int(row["repeat"]) != r:
@@ -45,10 +45,12 @@ def timing(root, suite, cases):
             if [(s["name"], int(s["frame"])) for s in samples] != expected:
                 raise ValueError(f"{suite}/{mode}/{r}: missing or misordered timing samples")
             runs[mode].append(samples)
-    for mode, runs3 in runs.items():
-        out = dict(suite=suite, tracker=mode, frames_per_run=len(expected))
+    for mode, measurements in runs.items():
+        out = dict(suite=suite, tracker=mode, frames_per_run=len(expected), passes=passes)
         for key in (*STAGES, "cpu"):
-            values = np.array([[float(s[key + "_ms"]) for s in samples] for samples in runs3])
+            values = np.array(
+                [[float(s[key + "_ms"]) for s in samples] for samples in measurements]
+            )
             out[key + "_max_ms"] = values.max()
             out[key + "_p95_ms"] = np.median(np.percentile(values, 95, axis=1))
             if key == "total":
@@ -58,7 +60,7 @@ def timing(root, suite, cases):
                     out[f"late_run_{i}"] = count
             if key == "cpu":
                 out["cpu_pct_core"] = values.mean() * FPS / 10
-        out["peak_mib"] = max(float(s["rss_mb"]) for samples in runs3 for s in samples)
+        out["peak_mib"] = max(float(s["rss_mb"]) for samples in measurements for s in samples)
         yield out
 
 
@@ -143,7 +145,7 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
                 text.append(
                     f"| {mode} | {row['phase']} | {float(row[SCORES[0]]):.2f}% | {float(row[SCORES[1]]):.2f}% |"
                 )
-    candidate = "v4" if "v4" in compared_modes(root) else "v2"
+    candidate = compared_modes(root)[-1] if "v4" in compared_modes(root) else "v2"
     if ablation:
         control = read(ablation / "manifest.json")
         matched = read(root / "calibrated" / candidate / "manifest.json")
@@ -160,7 +162,7 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
                 f"With expanded recovery and confirmation disabled, {candidate.upper()} measured {result[SCORES[0]]:.2f}% of patches and {result[SCORES[1]]:.2f}% of regions within 10 cm. The recovery control contributes accuracy only.",
             ]
         )
-    if candidate == "v4":
+    if candidate in ("v4", "v5"):
         text.extend(
             [
                 "",
@@ -186,7 +188,7 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
     text.extend(
         [
             "",
-            "## Three timing passes",
+            "## Three timing passes" if times[0]["passes"] == 3 else "## Single timing pass",
             "",
             "| Suite | Mode | Frames per run | Markers P95 | Engine P95 | Total P95 | Max total | Late by run | CPU | Peak MiB |",
             "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: |",
@@ -194,14 +196,14 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
     )
     for t in times:
         latency = " | ".join(f"{t[k + '_p95_ms']:.2f}" for k in STAGES)
-        missed = " / ".join(str(t[f"late_run_{i}"]) for i in range(3))
+        missed = " / ".join(str(t[f"late_run_{i}"]) for i in range(t["passes"]))
         text.append(
             f"| {t['suite']} | {t['tracker']} | {t['frames_per_run']} | {latency} | {t['total_max_ms']:.2f} | {missed} | {t['cpu_pct_core']:.1f}% | {t['peak_mib']:.1f} |"
         )
     text.extend(
         [
             "",
-            "Times in ms. P95 columns use the median of three per-run percentiles. Late frames exceeded 33.33 ms. The total includes shared decode and reconstruction plus the selected update. CPU is normalized to one logical core at 30 Hz. Peak RSS covers the shared replay process including any recovery control.",
+            "Times in ms. For repeated runs P95 columns use the median per-run percentile. Late frames exceeded 33.33 ms. The total includes shared decode and reconstruction plus the selected update. CPU is normalized to one logical core at 30 Hz. Peak RSS covers the shared replay process including any recovery control.",
             "",
             "## Longest action misses",
             "",
@@ -218,8 +220,8 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
             "",
             "[Full failure list](failures.csv) · [Trial selector](review.html) · [Matched stress pairs](controls.csv)",
             "",
-            "V4 estimates position only. The comparison keeps the original marker selections."
-            if candidate == "v4"
+            f"{candidate.upper()} estimates position only. The comparison keeps the original marker selections."
+            if candidate in ("v4", "v5")
             else "V3 rotation validity is an experimental estimate. The uniform cylinder has no observable axial reference. Its reported valid fraction is "
             + f"{cases['stress', 'v3', 'spin_uniform']['patch_rotation_valid_pct']:.2f}%.",
         ]
@@ -308,7 +310,7 @@ def noise_profile(root):
     write_table(root / "noise_profile.csv", records)
 
 
-def reports(root, ablation=None):
+def reports(root, ablation=None, passes=3):
     meta, groups, cases, trials, failures, paired, times = {}, {}, {}, [], [], [], []
     chapters, offsets, cursor = [], {}, 0
     machine = None
@@ -374,7 +376,7 @@ def reports(root, ablation=None):
                     | dict(movie_s=round(at / FPS, 3))
                 )
         times.extend(
-            timing(root, suite, [c for c in baseline["cases"] if c["name"] not in CONTROLS])
+            timing(root, suite, [c for c in baseline["cases"] if c["name"] not in CONTROLS], passes)
         )
     if len(chapters) != 228:
         raise ValueError("Incomplete trial catalog")
@@ -442,7 +444,7 @@ def cards(groups, times, drift_rows):
         ),
     )
     guarded = "v4" in groups["original", "all"]
-    tracker = "v4" if guarded else "v2"
+    tracker = list(groups["original", "all"])[-1] if guarded else "v2"
     windows = {(r["group"], r["window"]): r for r in drift_rows if r["tracker"] == tracker}
 
     def phase_row(key, label):
@@ -477,7 +479,7 @@ def cards(groups, times, drift_rows):
     )
     if guarded:
         records = []
-        for mode in ("v2", "v4"):
+        for mode in list(groups["original", "all"])[1:]:
             group = groups["calibrated", "all"][mode]
             for k in SETS:
                 events = group[k + "_recovered"]
@@ -509,7 +511,7 @@ def cards(groups, times, drift_rows):
         "The stress set includes six long CMU windows. Rigid objects contribute only to the patch columns.",
         header,
         list(quality("stress", "all")),
-        "V4 estimates position only. The uniform cylinder tests material drift when axial spin is ambiguous."
+        f"{tracker.upper()} estimates position only. The uniform cylinder tests material drift when axial spin is ambiguous."
         if guarded
         else "Rotation is experimental. Uniform cylinders have no observable spin reference.",
         right="4 CAMERAS    /    30 Hz",
@@ -537,7 +539,9 @@ def cards(groups, times, drift_rows):
     yield (
         "Latency",
         table(
-            "THREE REPLAYS    /    MEDIAN P95",
+            "THREE REPLAYS    /    MEDIAN P95"
+            if times[0]["passes"] == 3
+            else "SINGLE REPLAY    /    P95",
             "Processing time per frame",
             "Each total includes camera decode, shared reconstruction and the selected marker update.",
             ("SUITE    /    MODE", "MARKERS", "ENGINE", "TOTAL", "WORST LATE"),
@@ -547,7 +551,9 @@ def cards(groups, times, drift_rows):
         ),
     )
     load = table(
-        "THREE REPLAYS    /    RESOURCE USE",
+        "THREE REPLAYS    /    RESOURCE USE"
+        if times[0]["passes"] == 3
+        else "SINGLE REPLAY    /    RESOURCE USE",
         "Stress timing and peak load",
         f"Stress suite P95 below. Across all trials, peak process memory was {max(t['peak_mib'] for t in times):.1f} MiB.",
         ("SUITE    /    MODE", "MARKERS", "ENGINE", "TOTAL", "WORST LATE"),
@@ -596,10 +602,11 @@ def assemble(root, groups, times, chapters, cursor):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--passes", type=int, choices=(1, 3), default=3)
     parser.add_argument("--assemble", action="store_true")
     parser.add_argument("--ablation", type=Path)
     args = parser.parse_args()
-    meta, groups, times, chapters, cursor = reports(args.root, args.ablation)
+    meta, groups, times, chapters, cursor = reports(args.root, args.ablation, args.passes)
     if args.assemble:
         assemble(args.root, groups, times, chapters, cursor)
     review(args.root, meta, chapters)

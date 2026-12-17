@@ -4,7 +4,7 @@
 #include <optional>
 
 namespace vvt {
-enum class VolumeMode { V1, V2, V3, V4 };
+enum class VolumeMode { V1, V2, V3, V4, V5 };
 enum class CalibrationState { Disabled, Collecting, Accepted, Rejected };
 struct MarkerOptions {
   VolumeMode mode = VolumeMode::V1;
@@ -12,12 +12,17 @@ struct MarkerOptions {
   bool recovery = true;
   // Optional one-time picks from the first fresh cloud. Null means unavailable.
   std::vector<std::optional<uint64_t>> regionVoxels{};
+  // Cumulative V5 experiments: memory, local motion, recovery, cameras, calibration.
+  int stage = 5;
 };
 
 struct VolumeEvidence {
   Vec idMotion{}, centroidMotion{};
   double bestCost = 1, alternateCost = 1;
   bool ambiguous = false, updated = false;
+  bool drift = false;
+  int cells = 0, groups = 0, hypotheses = 0, views = 0;
+  double agreement = 0, original = 0, rawConfidence = 0, extent = 0, elapsed = 0;
 };
 
 // Independent selections are offsets from the initial cloud location in world-axis metres.
@@ -33,6 +38,24 @@ class VolumeMarkers {
     Vec position, velocity;
     double confidence;
   };
+  struct Cell {
+    Feature material;
+    Vec velocity{};
+    double reliability = .5, last = 0;
+    int observations = 1;
+  };
+  struct Hypothesis {
+    Vec position, step;
+    double score;
+    int observations;
+  };
+  struct Memory {
+    std::vector<Cell> cells;
+    Template working;
+    std::vector<Hypothesis> hypotheses;
+    int consistent = 0;
+    double age = 0;
+  };
   struct Patch {
     double radius;
     double last = -INFINITY;
@@ -44,6 +67,7 @@ class VolumeMarkers {
     Vec pending{}, calibrated{}, pendingStep{}, initialBias{};
     double extent = .85;
     VolumeEvidence evidence;
+    Memory memory;
     int confirm = 0, stable = 0;
     bool recovered = false, interrupted = false;
     explicit Patch(double r) : radius(r) {}
@@ -54,6 +78,11 @@ class VolumeMarkers {
     int pairs = 0;
     std::optional<Mat> rotation;
   };
+  std::vector<cv::Mat> previousViews;
+  void remember(Patch &p, const Cloud &cloud, Vec point, double time);
+  Vec localMotion(Patch &p, const Cloud &cloud, Vec point, double time);
+  Vec cameraMotion(Patch &p, Vec from, Vec predicted, const CameraRig &rig, const FrameSet &frames);
+  static double calibratedConfidence(const Patch &p, double support);
   MarkerOptions options;
   std::vector<Selection> selections;
   std::vector<Patch> patches;
@@ -72,8 +101,9 @@ class VolumeMarkers {
 public:
   explicit VolumeMarkers(size_t count, std::vector<Selection> regions = {},
                          MarkerOptions options = {});
-  const std::vector<VirtualTracker> &update(double time,
-                                            const std::vector<VoxelSnapshot> &snapshot);
+  const std::vector<VirtualTracker> &update(double time, const std::vector<VoxelSnapshot> &snapshot,
+                                            const CameraRig *rig = nullptr,
+                                            const FrameSet *frames = nullptr);
   CalibrationState status() const { return calibration; }
   const VolumeEvidence &evidence(size_t i) const { return patches.at(i).evidence; }
   bool recovered(size_t i) const { return patches.at(i).recovered; }

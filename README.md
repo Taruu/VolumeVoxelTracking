@@ -2,9 +2,9 @@
 
 Track independent virtual markers on moving 3D surfaces using a local C++20 CPU engine. Four simulated cameras feed two stereo pairs. The engine reconstructs persistent voxels, and each marker follows nearby geometry and color. The Python lab renders inputs, measures tracking error and creates chaptered test videos.
 
-**Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. V4 compares multiple local matches and freezes template updates when the match is ambiguous. A separate movement test places the hip, knees and feet directly on visible voxels in the first recorded pose. The articulated body solver remains a separate experiment.
+**Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. V5 gives each marker its own local map, checks motion across cameras and estimates the probability of a measured 10 cm hit. A separate movement test places the hip, knees and feet directly on visible voxels in the first recorded pose. The articulated body solver remains a separate experiment.
 
-[Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
+[Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
 
 ## Build on Linux
 
@@ -71,6 +71,14 @@ Use `--list` to inspect work before running, `--cases` to select exact case name
 ## Independent virtual volume trackers
 
 Include [vvt/volume.hpp](core/include/vvt/volume.hpp) and call `VolumeMarkers::update(time, engine.snapshot())` after processing each camera set. Construct a new marker set for each sequence. Automatic patches and user-specified offsets move independently. V1 remains the default. V2 estimates positions and confirms recovery over three observations. V3 provides an experimental rotation estimate whose reliability depends on surface detail.
+
+For [V5](docs/volume-v5.md) use `VolumeMode::V5` and supply synchronized camera views to `update(time, snapshot, &rig, &frames)`. The first-frame movement test kept 71.14% of automatic patches and 77.23% of named picks within 10 cm. Recovery is still experimental. The optional neighbor test evaluates soft distance limits offline and leaves the independent tracker outputs intact.
+
+```sh
+bash scripts/volume-v5.sh runs/volume-v5
+```
+
+Open `surface/review.html` inside the chosen folder to compare V1, V4 and V5 from the first recorded pose. The same folder contains `stages.csv` for the individual changes, `confidence_audit.csv` and `neighbor_proposals.csv`. See `results/review.html` for the 228 standard trials. Both movies and all generated data stay outside Git.
 
 Use `VolumeMode::V4` for the position and recovery experiment. On 101 standing starts, V4 kept 54.5% of automatic patches and 67.1% of named regions within 10 cm during the actions. The [V4 protocol](docs/volume-v4.md) also tests motion after picking the nearest visible voxel on each intended body part. This gives the tracker a one-time placement on the actual pose. Both marker sets start scoring on the following frame.
 

@@ -226,6 +226,15 @@ def score_case(task):
                     )
                     if evidence["updated"] and (evidence["ambiguous"] or marker["recovered"]):
                         raise ValueError(f"{name} unsafe template update at {i}")
+                if "memory" in marker:
+                    memory = marker["memory"]
+                    if (
+                        memory["cells"] > 48
+                        or memory["hypotheses"] > 3
+                        or (memory["drift"] and stats["template_updated"])
+                    ):
+                        raise ValueError(f"{name} unsafe memory at {i}")
+                    stats.update(memory)
                 if match is not None:
                     identities[j] = match
                 entry = common | dict(group=group, role=role, **stats)

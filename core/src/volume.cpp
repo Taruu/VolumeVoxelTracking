@@ -26,6 +26,8 @@ VolumeMarkers::VolumeMarkers(size_t count, std::vector<Selection> regions, Marke
     : options(config), selections(std::move(regions)), automatic(count),
       calibration(config.standingFrames ? CalibrationState::Collecting
                                         : CalibrationState::Disabled) {
+  if (config.stage < 1 || config.stage > 5)
+    throw std::invalid_argument("V5 stage must be 1 through 5");
   if (!config.regionVoxels.empty() &&
       (config.standingFrames || config.regionVoxels.size() != selections.size()))
     throw std::invalid_argument("Require one voxel pick per region without standing calibration");
@@ -120,8 +122,19 @@ void VolumeMarkers::initialize(const Cloud &cloud) {
     markers[automatic + j].position = origin + selections[j].center;
 }
 
-const std::vector<VirtualTracker> &
-VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
+const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
+                                                         const std::vector<VoxelSnapshot> &snapshot,
+                                                         const CameraRig *rig,
+                                                         const FrameSet *frames) {
+  const bool memory = options.mode == VolumeMode::V5;
+  const bool cameras = memory && options.stage >= 4 && rig && frames;
+  if (cameras && (frames->time != time || frames->frames.size() != rig->cameras.size()))
+    throw std::invalid_argument("Mismatched marker views");
+  if (cameras)
+    for (auto &view : frames->frames)
+      if (!view.gray.empty() &&
+          (view.gray.type() != CV_8UC1 || view.gray.size() != cv::Size(rig->width, rig->height)))
+        throw std::invalid_argument("Invalid marker image");
   if (!std::isfinite(time) || time <= previous)
     throw std::invalid_argument("Unordered volume marker frames");
   double dt = std::min(.15, time - previous);
@@ -146,7 +159,7 @@ VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
     initialized = true;
   }
   const bool enhanced = options.mode != VolumeMode::V1;
-  const bool guarded = options.mode == VolumeMode::V4;
+  const bool guarded = memory || options.mode == VolumeMode::V4;
   bool standing = calibration == CalibrationState::Collecting;
   bool validPose = !standing || !enhanced || calibrate(cloud);
   std::vector<Vec> shifts;
@@ -158,6 +171,13 @@ VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
     if (i >= automatic && !options.regionVoxels.empty() && !options.regionVoxels[i - automatic])
       continue;
     patch.evidence = {};
+    if (memory) {
+      patch.evidence.extent = patch.extent;
+      patch.evidence.cells = int(patch.memory.cells.size());
+      if (!first)
+        patch.memory.age += dt;
+      patch.evidence.elapsed = patch.memory.age;
+    }
     patch.recovered = false;
     Mat priorRotation = m.rotation;
     m.rotationValid = false;
@@ -241,6 +261,11 @@ VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
       if (guarded && region && patch.extent < .4)
         point += cap(centroid(gate), .04) * .20;
       patch.evidence.centroidMotion = point - prior;
+      if (memory && options.stage >= 2 && !patch.interrupted) {
+        point += localMotion(patch, cloud, point, time);
+        if (cameras)
+          point += cameraMotion(patch, m.position, point, *rig, *frames);
+      }
     }
     double score = 1.;
     if (enhanced && !newSeed && !placing) {
@@ -299,8 +324,26 @@ VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
       }
       for (auto &[id, p] : patch.samples)
         m.voxelIDs.push_back(id);
-      if (painted >= minPoints && (!enhanced || (score >= .5 && !patch.evidence.ambiguous &&
-                                                 !(guarded && patch.recovered))))
+      if (memory) {
+        auto &mem = patch.memory;
+        mem.working = capture(support, point);
+        if (newSeed) {
+          remember(patch, cloud, point, time);
+        } else {
+          const bool safe = !placing && !patch.recovered && !patch.evidence.ambiguous &&
+                            !patch.evidence.drift && score >= .57 && patch.evidence.original >= .45;
+          mem.consistent = safe ? mem.consistent + 1 : 0;
+          if (mem.consistent >= 3) {
+            remember(patch, cloud, point, time);
+            patch.recent = mem.working;
+            patch.evidence.updated = true;
+            mem.consistent = 0;
+          }
+        }
+      }
+      if ((!memory || newSeed || patch.evidence.updated) && painted >= minPoints &&
+          (!enhanced ||
+           (score >= .5 && !patch.evidence.ambiguous && !(guarded && patch.recovered))))
         m.appearance.observe({cv::Vec3b(rgb / double(painted)), true}, .04);
       patch.bias = centroid(gate);
       if (guarded && newSeed) {
@@ -328,22 +371,26 @@ VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
         if (newSeed) {
           patch.seed = m.appearance;
           patch.initialBias = patch.bias;
-          patch.original = capture(support, point);
+          patch.original = memory ? patch.memory.working : capture(support, point);
           patch.recent = patch.original;
-        } else if (score >= .48 && !patch.recovered && !patch.evidence.ambiguous) {
+        } else if (!memory && score >= .48 && !patch.recovered && !patch.evidence.ambiguous) {
           patch.recent = capture(support, point);
           patch.evidence.updated = true;
         }
         m.confidence *= score;
+        patch.evidence.rawConfidence = m.confidence;
         patch.history.push_back({point, m.velocity, m.confidence});
         if (patch.history.size() > 8)
           patch.history.pop_front();
+        if (memory && options.stage == 5 && !newSeed && !placing)
+          m.confidence = calibratedConfidence(patch, m.confidence);
         patch.interrupted = false;
         patch.confirm = 0;
       }
       patch.last = time;
     } else {
       patch.samples.clear();
+      patch.memory.consistent = 0;
       patch.interrupted = true;
       m.rotation = priorRotation;
       m.rotationValid = false;
@@ -355,6 +402,12 @@ VolumeMarkers::update(double time, const std::vector<VoxelSnapshot> &snapshot) {
       m.confidence = 0;
     }
   }
+  if (cameras) {
+    previousViews.resize(frames->frames.size());
+    for (size_t j = 0; j < previousViews.size(); ++j)
+      frames->frames[j].gray.copyTo(previousViews[j]);
+  } else
+    previousViews.clear();
   if (standing && ++collected == options.standingFrames) {
     bool ready = true;
     for (size_t i = automatic; i < markers.size(); ++i)

@@ -13,7 +13,7 @@ from .sphere_bench import write_table
 from .volume_compare import rows, recovery_report
 from .volume_compare_video import frames
 from .volume_inputs import FPS, names
-from .volume_matrix import GUARDED
+from .volume_matrix import compared_modes
 from .volume_placement import check
 from .volume_review import review
 
@@ -60,13 +60,13 @@ def cards(groups, placed):
             "Following the same material point",
             f"{placed} of 505 named markers had a visible starting voxel. Both sets score from the second frame of each recording.",
             ("TRACKER", "A    PATCHES", "B    NAMED", "LAST ½ s    A", "LAST ½ s    B"),
-            [score(mode) for mode in GUARDED],
+            [score(mode) for mode in groups],
             "Each target follows its original surface. Lost, predicted and unplaced markers count as misses.",
             right="WITHIN 10 CM    /    30 Hz",
         ),
     )
     records = []
-    for mode in ("v2", "v4"):
+    for mode in list(groups)[1:]:
         g = groups[mode]
         for group, label in (("patch", "Automatic"), ("body", "Named picks")):
             wrong = g[group + "_false_recoveries"]
@@ -105,7 +105,7 @@ def report(root, summary, visible):
         "| Mode | First-frame named measurements | Set | Scored samples | Within 5 cm | Within 10 cm | Last 0.5 s within 10 cm | P95 drift | Wrong / reported recoveries |",
         "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    for mode in GUARDED:
+    for mode in summary:
         initial = sum(r["tracker"] == mode and r["state"] == "discovered" for r in placements)
         for group, label in (("patch", "Automatic"), ("body", "Named")):
             g = {
@@ -136,7 +136,7 @@ def movie(root, jobs):
     check(root)
     folder = root / "segments"
     folder.mkdir(exist_ok=True)
-    meta = {k: read(root / "placed" / k / "manifest.json") for k in GUARDED}
+    meta = {k: read(root / "placed" / k / "manifest.json") for k in compared_modes(root)}
     base = meta["v1"]
     for mode, m in meta.items():
         if (
@@ -176,7 +176,7 @@ def movie(root, jobs):
     inputs = read(Path(base["source"]) / "manifest.json")["inputs"]
     failures = [
         dict(tracker=k, recording=inputs[f["name"]].get("source_file", ""), **f)
-        for k in GUARDED
+        for k in meta
         for f in rows(root / "placed" / k / "failures.csv")
     ]
     failures.sort(key=lambda f: (-int(f["frames"]), -float(f["worst_error_cm"] or 0)))
@@ -184,6 +184,10 @@ def movie(root, jobs):
     cursor = base["frames"]
     placed = sum(bool(r["voxel_id"]) for r in rows(root / "picks.csv"))
     report(root, summary, placed)
+    if "v5" in meta:
+        from .volume_confidence import audit
+
+        audit(root)
     for name, card in cards(summary, placed):
         chapters.append(dict(start_s=round(cursor / FPS, 3), trial="summary", name=name))
         encode(folder / (name + ".mp4"), repeat(card, 8 * FPS))

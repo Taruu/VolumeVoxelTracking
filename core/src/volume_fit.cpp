@@ -230,7 +230,9 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
   double gate = std::min(.12, .068 + extra * .45);
   Fit fixed = fit(p.original, nearby, point, gate, options.mode == VolumeMode::V3 && !missing);
   Fit recent = fit(p.recent, nearby, point, gate, false);
-  if (options.mode == VolumeMode::V4) {
+  bool memory = options.mode == VolumeMode::V5;
+  bool multi = memory && options.stage >= 3 && options.recovery;
+  if (options.mode == VolumeMode::V4 || memory) {
     bool island = p.extent < .4;
     // Compare independent motion hypotheses before adapting either appearance
     // or geometry. Keep a runner-up only for spatially distinct locations.
@@ -244,6 +246,7 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
     Vec prior =
         missing ? (p.confirm ? p.pending + p.pendingStep : coast) : m.position + m.velocity * dt;
     std::vector<Match> matches;
+    matches.reserve(12);
     auto propose = [&](Vec center, Fit a, Fit b) {
       double innovation = cv::norm(center - prior);
       double continuity = std::exp(-innovation / (.085 + travel));
@@ -264,6 +267,10 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
       propose(at, fit(p.original, local, at, gate, false), fit(p.recent, local, at, gate, false));
     };
     test(prior);
+    if (multi && (missing || fixed.score < .50 || p.evidence.groups < 2)) {
+      for (const auto &h : p.memory.hypotheses)
+        test(h.position + h.step);
+    }
     if (missing && options.recovery) {
       test(m.position);
       for (auto v : cloud) {
@@ -281,6 +288,40 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
       test(m.position + m.velocity * dt * 1.5);
       test(m.position + p.evidence.idMotion);
     }
+    if (multi) {
+      // Propagate only distinct paths. Never carry observations across a blank frame.
+      std::vector<Hypothesis> next;
+      for (auto &q : matches) {
+        if (q.original.pairs < 3 || q.original.score < .28)
+          continue;
+        Hypothesis path{q.center, limited(q.center - m.position, .16), q.score, 1};
+        double nearest = .075;
+        for (const auto &h : p.memory.hypotheses) {
+          Vec delta = q.center - h.position;
+          double deviation = cv::norm(delta - h.step);
+          if (deviation >= nearest || cv::norm(delta) > .20)
+            continue;
+          nearest = deviation;
+          path.step = delta;
+          path.observations = std::min(h.observations + 1, 5);
+          path.score = .65 * q.score + .35 * h.score;
+        }
+        if (path.observations > 1)
+          q.score = .8 * q.score + .2 * path.score + .035 * (1 - nearest / .075);
+        next.push_back(path);
+      }
+      std::stable_sort(next.begin(), next.end(),
+                       [](const auto &a, const auto &b) { return a.score > b.score; });
+      p.memory.hypotheses.clear();
+      for (auto &h : next) {
+        if (std::none_of(p.memory.hypotheses.begin(), p.memory.hypotheses.end(),
+                         [&](const auto &q) { return cv::norm(h.position - q.position) < .06; }))
+          p.memory.hypotheses.push_back(h);
+        if (p.memory.hypotheses.size() == 3)
+          break;
+      }
+      p.evidence.hypotheses = int(p.memory.hypotheses.size());
+    }
     const auto &best = *std::max_element(matches.begin(), matches.end(),
                                          [](auto &a, auto &b) { return a.score < b.score; });
     double runner = 0;
@@ -292,6 +333,17 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
     ev.alternateCost = 1 - runner;
     ev.ambiguous = runner > 0 && best.score - runner < .02;
     if (missing && options.recovery) {
+      if (multi) {
+        // With a longer gap require stronger identity evidence. Pending
+        // observations can continue only along a consistent path.
+        double threshold = .39 + std::min(.105, gap * .28);
+        if (best.original.score < threshold || best.score < .43 ||
+            (gap > .25 && p.confirm >= 2 &&
+             std::none_of(p.memory.hypotheses.begin(), p.memory.hypotheses.end(), [&](auto &h) {
+               return h.observations >= 3 && cv::norm(best.center - h.position) < .06;
+             })))
+          return 0;
+      }
       if (ev.ambiguous || best.original.score < (island ? .30 : .40) || best.recent.score < .20 ||
           best.original.pairs < 3 || cv::norm(best.center - prior) > .22 + travel)
         return 0;
@@ -328,6 +380,12 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
         recent = fit(p.recent, local, point, gate, false);
       }
     }
+  }
+  if (memory) {
+    p.evidence.original = fixed.score;
+    p.evidence.drift = fixed.score < .42 || recent.score - fixed.score > .19 ||
+                       cv::norm(point - m.position - m.velocity * dt) > .07 + travel * .5 ||
+                       (p.evidence.groups >= 2 && p.evidence.agreement < .38);
   }
   if (missing && options.recovery && (fixed.score < .29 || fixed.pairs < 3))
     return 0;

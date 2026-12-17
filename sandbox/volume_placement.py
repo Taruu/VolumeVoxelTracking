@@ -15,7 +15,7 @@ from .sphere_bench import LOWER, reference
 from .sphere_cases import CACHE
 from .volume_bench import settings
 from .volume_inputs import START, names
-from .volume_matrix import replay, GUARDED
+from .volume_matrix import replay, GUARDED, STAGES, MEMORY
 from .volume_score import evaluate
 from .voxel_body import exact_frames
 from .voxel_scenes import INTERACTIONS
@@ -98,7 +98,14 @@ def check(root, baseline=None):
     if set(audit) != {(name, role) for name in names("calibrated") for role in LOWER}:
         raise ValueError("Incomplete surface pick audit")
     placements = []
-    for mode in GUARDED:
+    modes = (
+        STAGES
+        if (root / "placed/v5_1/manifest.json").exists()
+        else MEMORY
+        if (root / "placed/v5/manifest.json").exists()
+        else GUARDED
+    )
+    for mode in modes:
         run = root / "placed" / mode
         m = read(run / "manifest.json")
         for c in m["cases"]:
@@ -111,7 +118,7 @@ def check(root, baseline=None):
             cfg = read(run.parent / m["trials"][name]["config"])["volume_markers"]
             with (run / name / "predictions.jsonl").open() as stream:
                 markers = json.loads(next(islice(stream, START, None)))["volume_markers"][5:]
-            if baseline:
+            if baseline and mode in MEMORY + GUARDED:
                 # The only change between the two runs should be in the named set.
                 with (
                     (run / name / "predictions.jsonl").open() as placed,
@@ -159,17 +166,19 @@ if __name__ == "__main__":
     parser.add_argument(
         "--baseline", type=Path, help="Verify automatic patches against the standard matrix"
     )
+    parser.add_argument("--candidate", choices=("v4", "v5", "stages"), default="v4")
     args = parser.parse_args()
+    modes = {"v4": GUARDED, "v5": MEMORY, "stages": STAGES}[args.candidate]
     if args.stage in ("replay", "all"):
         replay(
             args.source,
             args.out / "placed",
             args.binary,
             "original",
-            "compare",
+            {"v4": "compare", "v5": "memory", "stages": "stages"}[args.candidate],
             placements=initial_selections(args.source, args.out),
         )
     if args.stage in ("score", "all"):
-        for mode in GUARDED:
+        for mode in modes:
             evaluate(args.out / "placed" / mode, args.jobs)
         check(args.out, args.baseline)
