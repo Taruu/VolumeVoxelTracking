@@ -1,0 +1,7 @@
+group,outcome,observations,at_least_4_within_9cm,at_least_4_within_5cm,none_within_9cm,at_least_4_within_9cm_and_no_correct_selected_support,at_least_4_within_9cm_and_drift_warning
+body,lost,1715,1417,561,200,1417,2
+body,predicted,352,247,81,84,247,42
+body,wrong,5312,4600,1996,271,1807,3877
+patch,lost,3720,3032,1393,295,3032,20
+patch,predicted,706,458,156,117,458,94
+patch,wrong,3853,3185,1148,235,1237,1837

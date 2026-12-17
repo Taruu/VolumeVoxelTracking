@@ -1,0 +1,3 @@
+suite,group,hit,samples,updates,wrong_updates,cross_overlap,correct_admissions,wrong_admissions,unknown_admissions,correct_support,wrong_support,unknown_support,alerts,detected,wrong,predicted,lost,unbound,precision_pct,recall_pct
+placed,patch,23657,32585,3915,267,12489,20833,577,342,233447,166105,11151,6786,2316,3853,706,3720,649,34.12908930150309,60.109005969374515
+placed,body,25029,32585,1758,38,12638,13144,3029,39,669546,564185,12073,7941,4536,5312,352,1715,177,57.121269361541366,85.39156626506023

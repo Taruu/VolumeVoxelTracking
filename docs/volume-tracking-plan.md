@@ -4,7 +4,11 @@
 
 [V4 results and surface placement](volume-v4.md) · [V2 comparison and reproducible protocol](volume-v2.md) · [V1 baseline](volume-markers.md) · [Requirements and data](requirements.md) · [Original voxel tests](voxel-benchmark.md)
 
-## V8 status and next tests
+## V9 priority
+
+The [V9 material identity plan](volume-v9.md) starts with two experiments on identical voxel streams. Separate trusted motion from tentative measurements, then test independent local coordinate frames and motion groups. Compare each change alone and both together against V8. The [V8 logs](../benchmarks/v8/README.md) include all 369 trials and the movement analysis behind this choice.
+
+## V8 findings and regression cases
 
 [V8 results and reproduction](volume-v8.md) cover three passes over 369 trials. The long compact-object score rose from 23.20% to 90.79%. Movement drift recall increased for both sets and wrong admissions fell across all suites. V8 passed 57 of 71 checks. Keep V1 as the default.
 

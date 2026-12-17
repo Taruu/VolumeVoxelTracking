@@ -1,0 +1,15 @@
+-- Configuring done
+-- Generating done
+-- Build files have been written to: ./build/release
+[ 21%] Building CXX object CMakeFiles/vvt.dir/core/src/volume_material.cpp.o
+[ 21%] Building CXX object CMakeFiles/vvt.dir/core/src/volume_memory.cpp.o
+[ 21%] Building CXX object CMakeFiles/vvt.dir/core/src/volume_fit.cpp.o
+[ 28%] Building CXX object CMakeFiles/vvt.dir/core/src/volume.cpp.o
+[ 35%] Building CXX object CMakeFiles/vvt.dir/core/src/volume_cooperation.cpp.o
+[ 42%] Building CXX object CMakeFiles/vvt.dir/core/src/volume_camera.cpp.o
+[ 50%] Building CXX object CMakeFiles/vvt.dir/core/src/volume_continuity.cpp.o
+[ 57%] Linking CXX static library libvvt.a
+[ 85%] Built target vvt
+[ 92%] Building CXX object CMakeFiles/replay.dir/apps/replay.cpp.o
+[100%] Linking CXX executable replay
+[100%] Built target replay
