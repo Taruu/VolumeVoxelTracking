@@ -42,7 +42,7 @@ def replay(source, root, binary, suite="original", mode="v1", jobs=4, recovery=T
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suite", choices=("original", "calibrated", "stress"), default="original")
-    parser.add_argument("--tracker", choices=("v1", "v2", "v3"), default="v1")
+    parser.add_argument("--tracker", choices=("v1", "v2", "v3", "v4"), default="v1")
     parser.add_argument("--source", type=Path, default=ROOT / "runs/voxel-v1")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--binary", type=Path, default=ROOT / "build/release/replay")

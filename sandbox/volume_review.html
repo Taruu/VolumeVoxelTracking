@@ -21,6 +21,7 @@ button,.labels{display:grid;grid-template-columns:1fr 4em 4em;text-align:right;a
 button{border:0;border-bottom:1px solid #334656;cursor:pointer}
 button:hover,button[aria-current=true]{background:#263e50;box-shadow:inset 4px 0 #70e9bd}
 button[hidden]{display:none}
+.gain{color:#70e9bd}.loss{color:#ff998b}
 span{text-align:left}
 small{display:block;color:#abc0d1;margin-top:3px}
 .labels,p,footer{color:#abc0d1}
@@ -42,8 +43,8 @@ nav{height:clamp(340px,38vw,72vh);overflow-y:auto}
 <label>Calibration <select id="calibration"><option value="">All</option><option>accepted</option><option>rejected</option><option>disabled</option></select></label>
 <label>Peak speed <select id="speed"><option value="">All (m/s)</option><option>0-0.5</option><option>0.5-1.5</option><option>1.5-3</option><option>3+</option></select></label>
 <label>Worst set P95 <select id="error"><option value="">All errors</option><option value="low">≤ 10 cm</option><option value="medium">10–30 cm</option><option value="high">&gt; 30 cm</option></select></label>
-<output id="count"></output></div>
-</section>
+<!-- change --><output id="count"></output></div>
+<!-- guide --></section>
 <aside>
 <input type="search" aria-label="Filter trials" placeholder="Find a recording, action or warning">
 <div class="labels"><span>Trial &amp; movie time</span><strong>A</strong><strong>B</strong></div>
@@ -79,12 +80,38 @@ for (const button of chapters) button.onclick = () => {
 const get = id => document.getElementById(id);
 get("playback").onchange = e => video.playbackRate = Number(e.target.value);
 const search = document.querySelector("input[type=search]");
+if (get("change")) get("mode").value = "v4";
+if (get("suite").options.length === 2 && get("suite").options[1].value === "placed") {
+  for (const id of ["suite", "calibration"]) get(id).closest("label").hidden = true;
+}
 function filter() {
+  const changeFilter = get("change");
+  if (changeFilter) {
+    const baseline = get("mode").value === "v2";
+    for (const option of changeFilter.options) {
+      if (["better", "worse"].includes(option.value)) option.disabled = baseline;
+    }
+    if (changeFilter.selectedOptions[0].disabled) changeFilter.value = "";
+  }
   let visible = 0;
   for (const button of chapters) {
     const stats = JSON.parse(button.dataset.stats)[get("mode").value];
-    button.querySelectorAll("strong").forEach((el,i) => el.textContent = stats.scores[i]);
+    button.querySelectorAll("strong").forEach((el,i) => {
+      el.textContent = stats.scores[i];
+      const delta = stats.delta[i];
+      if (delta === null) return;
+      const change = document.createElement("small");
+      change.className = delta > 0 ? "gain" : delta < 0 ? "loss" : "";
+      change.textContent = (delta > 0 ? "+" : "") + delta.toFixed(1);
+      el.appendChild(change);
+    });
+    const deltas = stats.delta.filter(x => x !== null);
+    const outcome = get("change")?.value;
+
     button.hidden = !button.querySelector("span").textContent.toLowerCase().includes(search.value.toLowerCase().trim())
+      || (outcome === "better" && (!deltas.length || !deltas.every(x => x > 0)))
+      || (outcome === "worse" && !deltas.some(x => x < 0))
+      || (outcome === "wrong" && !stats.wrong)
       || (get("suite").value && get("suite").value !== button.dataset.suite)
       || ["calibration","speed","error"].some(k => get(k).value && get(k).value !== stats[k]);
     if (!button.hidden) visible++;

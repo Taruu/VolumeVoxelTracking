@@ -2,7 +2,7 @@
 
 **Primary goal** — keep an independent virtual tracker attached to a chosen patch of a moving volume. The tracker should work on a person, a chair or an arbitrary rigid object. A local transform should describe the patch's translation and rotation without a human pose solver.
 
-[V2 comparison and reproducible protocol](volume-v2.md) · [V1 baseline](volume-markers.md) · [Requirements and data](requirements.md) · [Original voxel tests](voxel-benchmark.md)
+[V4 results and surface placement](volume-v4.md) · [V2 comparison and reproducible protocol](volume-v2.md) · [V1 baseline](volume-markers.md) · [Requirements and data](requirements.md) · [Original voxel tests](voxel-benchmark.md)
 
 ## Baseline and failure modes
 
@@ -39,7 +39,13 @@ The [228-trial matrix](volume-v2.md) combines 107 unchanged trials, 101 standing
 
 Calibrated V2 never reported ≥0.99 action confidence on the body set. Keep the sample count next to each conditional percentage. The milestone remains open. On the stress suite the median P95 for V2 reached 27.88 ms including decoding. The 25 ms target and the zero-miss 33.33 ms frame budget remain open.
 
-## Next experiments, in order
+## V4 follow-up
+
+The [new comparison](volume-v4.md) implements the motion, ambiguity and recovery experiments below. It also measures all 101 human actions with one-time surface placement, separate from the original 228 trials. Keep both tests. They answer different questions about following a point and finding it from a standing pose.
+
+The calibrated average rose from 56.09% to 60.80%. Fewer recovery attempts produced both fewer errors and fewer correct returns. V4 stays opt-in. The next experiment should separate search from acceptance by logging rejected candidates for offline scoring. Compare fixed confirmation against a velocity-dependent gate on held-out recordings, counting missed returns as well as wrong ones. Keep rotations disabled until both improve. Repeat the noise test with isolated decoding before changing the marker budget.
+
+## V4 experiment checklist
 
 1. **Keep the same patch through the transition.** Of 461 bound CMU patches, 131 had a measured error over 10 cm at the end of the introduction. Log the winning and second-best correspondence costs, the displacement supported by persistent IDs and the centroid correction. Compare V2 against a version that freezes the recent template when multiple plausible matches disagree. Keep the fixed reference and forbid action resets. Check the last frame of standing, the final transition frame and the last 15 action frames separately.
 2. **Reduce false recovery.** Start with `hidden_100`, `hidden_300`, `hidden_600`, the identical-object tests and the left knee in `ride` at frames 73–317. Check the original template against competing surfaces and require consistent motion as well as consistent position. Report the full time until three correct measurements, all missed recoveries and the number of incorrect recovery events. Compare with `--no-recovery` on identical cameras. Never use an offline reference to accept a match.

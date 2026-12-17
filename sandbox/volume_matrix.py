@@ -1,4 +1,4 @@
-"""Matched V1/V2/V3 trials with shared reconstruction and rotating measurement order."""
+"""Matched volume trials with shared reconstruction and rotating measurement order."""
 
 import argparse
 import filecmp
@@ -16,7 +16,16 @@ from .volume_bench import settings
 from .volume_inputs import names, START, STAND
 
 MODES = ("v1", "v2", "v3")
+GUARDED = ("v1", "v2", "v4")
 SUITES = ("original", "calibrated", "stress")
+
+
+def compared_modes(root):
+    return (
+        GUARDED
+        if any((root / s / "v4/manifest.json").is_file() for s in ("original", "placed"))
+        else MODES
+    )
 
 
 def config(original, record, mode):
@@ -52,16 +61,26 @@ def describe(source, binary, suite, mode):
     )
 
 
-def replay(source, root, binary, suite, mode, repeat=0, recovery=True):
+def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placements=None):
     original, info = describe(source, binary, suite, mode)
+    if placements is not None:
+        if suite != "original" or set(placements) != set(names("calibrated")):
+            raise ValueError("Placement requires all 101 original human recordings")
+        info["suite"] = "placed"
     info["recovery"] = recovery
-    modes = MODES if mode == "all" else (mode,)
-    dirs = {k: root / k if mode == "all" else root for k in modes}
+    shared = mode in ("all", "compare")
+    modes = {"all": MODES, "compare": GUARDED}.get(mode, (mode,))
+    ablation = mode == "compare" and suite == "calibrated" and repeat == 0
+    if ablation:
+        modes += ("v4_raw",)
+    dirs = {k: root / k if shared else root for k in modes}
     report = root / f"timing-{repeat}.csv"
     root.mkdir(exist_ok=True, parents=True)
-    records = {k: info | dict(tracker=k, trials={}, shared=mode == "all") for k in modes}
+    records = {k: info | dict(tracker=k, trials={}, shared=shared) for k in modes}
     for k, out in dirs.items():
         out.mkdir(exist_ok=True)
+        if k == "v4_raw":
+            records[k].update(tracker="v4", recovery=False)
         if repeat:
             before = read(out / "manifest.json")
             for key in ["binary", "cpus", "source_hash", "tracker", "shared"]:
@@ -72,7 +91,7 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True):
     times = []
     with TemporaryDirectory(dir=root) as tmp:
         tmp = Path(tmp)
-        for idx, name in enumerate(names(suite), 1):
+        for idx, name in enumerate(names(suite) if placements is None else placements, 1):
             work = source / name
             public = work / "input"
             record = original["inputs"][name]
@@ -82,7 +101,12 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True):
                 measurement_order=repeat, timing_only=bool(repeat)
             )
             cfg["volume_markers"]["recovery"] = recovery
+            if ablation:
+                cfg["volume_markers"]["ablation"] = True
             key = f"{record['family']}-{cfg['volume_markers']['standing_frames']}-{repeat}.json"
+            if placements is not None:
+                cfg["volume_markers"] = placements[name] | dict(mode=mode, recovery=recovery)
+                key = f"{name}-initial.json"
             save(root / key, cfg)
             log = tmp / "predictions.jsonl"
             cmd = [binary, public, root / key, "persistent", log]
@@ -99,14 +123,14 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True):
             for k, out in dirs.items():
                 frames = []
                 for raw in rows:
-                    if mode == "all":
+                    if shared:
                         row = {key: v for key, v in raw.items() if key != "variants"} | raw[
                             "variants"
                         ][k]
                     else:
                         row = raw
                     frames.append(row)
-                    if row["frame"] >= START:
+                    if row["frame"] >= START and k != "v4_raw":
                         times.append(
                             dict(
                                 name=name,
@@ -135,6 +159,7 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True):
                             stream.write(json.dumps(f, separators=(",", ":")) + "\n")
                     records[k]["trials"][name] = dict(
                         predictions=fingerprint(path),
+                        placed=placements is not None,
                         config=key,
                         display=fingerprint(work / "display.npz"),
                         frames=fingerprint(work / "frames.json"),
@@ -145,11 +170,14 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True):
     if not repeat:
         for k, out in dirs.items():
             save(out / "manifest.json", records[k] | dict(replayed=True))
-    write_table(report, times)
+    partial = report.with_suffix(".partial")
+    write_table(partial, times)
+    partial.replace(report)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", choices=("v3", "v4"), default="v3")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--original", type=Path, default=ROOT / "runs/voxel-v1")
     parser.add_argument("--calibrated", type=Path, required=True)
@@ -160,8 +188,17 @@ def main():
         for suite in SUITES:
             root = args.out / suite
             if (root / f"timing-{repeat}.csv").exists():
+                # Never silently reuse an earlier matrix with a different
+                # candidate, processor allocation, executable or input catalog.
+                expected = describe(getattr(args, suite), args.binary, suite, args.candidate)[1]
+                prior = read(root / args.candidate / "manifest.json")
+                if not prior.get("shared") or any(
+                    prior[k] != expected[k] for k in ("source_hash", "binary", "cpus", "tracker")
+                ):
+                    raise ValueError(f"{suite}: incompatible cached comparison")
                 continue
-            replay(getattr(args, suite), root, args.binary, suite, "all", repeat)
+            mode = "compare" if args.candidate == "v4" else "all"
+            replay(getattr(args, suite), root, args.binary, suite, mode, repeat)
 
 
 if __name__ == "__main__":

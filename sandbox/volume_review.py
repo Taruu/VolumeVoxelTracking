@@ -11,7 +11,7 @@ from .volume_inputs import CONTROLS, FPS
 from .volume_metrics import band
 
 
-def stats(c):
+def stats(c, base=None):
     accuracy = [c.get(k + "_within10_pct") for k in ("patch", "body")]
     error = max(
         (
@@ -21,7 +21,13 @@ def stats(c):
         ),
         default=0,
     )
+    delta = [
+        v - base[k + "_within10_pct"] if v is not None and base else None
+        for k, v in zip(("patch", "body"), accuracy, strict=True)
+    ]
     return dict(
+        delta=delta,
+        wrong=sum(c.get(k + "_false_recoveries", 0) for k in ("patch", "body")),
         scores=["—" if v is None else f"{v:.1f}%" for v in accuracy],
         calibration=c.get("calibration", "disabled"),
         speed=band(c.get("max_speed")),
@@ -48,6 +54,19 @@ def review(root, meta=None, chapters=None):
         }
     rows = []
     modes = list(next(iter(meta.values())))
+    guarded = "v4" in modes and "v2" in modes
+    if guarded:
+        links.update(recovery="Recovery", episodes="Episodes")
+    placed = list(meta) == ["placed"]
+    if placed:
+        links = {
+            "comparison": "Scores",
+            "trials": "Trials",
+            "placements": "Surface picks",
+            "recovery": "Recovery",
+            "episodes": "Episodes",
+            "failures": "Failures",
+        }
     for suite, runs in meta.items():
         first = runs[modes[0]]
         inputs = read(Path(first["source"]) / "manifest.json")["inputs"]
@@ -65,7 +84,10 @@ def review(root, meta=None, chapters=None):
                 if "start_s" in source and case["family"] == "cmu"
                 else ""
             )
-            data = {k: stats(run["cases"][i]) for k, run in runs.items()}
+            data = {
+                k: stats(run["cases"][i], runs["v2"]["cases"][i] if guarded and k != "v2" else None)
+                for k, run in runs.items()
+            }
             a, b = data[modes[0]]["scores"]
             rows.append(
                 f'<button data-start="{start}" data-end="{end:.3f}" data-suite="{escape(suite)}" '
@@ -75,6 +97,18 @@ def review(root, meta=None, chapters=None):
                 f"<strong>{a}</strong><strong>{b}</strong></button>"
             )
     page = Path(__file__).with_name("volume_review.html").read_text()
+    if placed:
+        page = (
+            page.replace("Tracking review", "Surface movement")
+            .replace(
+                "Scores use recorded action frames only.",
+                "The first frame places the trackers and is excluded from scoring.",
+            )
+            .replace(
+                "tracks five independently placed regions at the hip, knees and feet.",
+                "tracks five first-frame surface voxels on the hip, knees and feet. Each reference stays on the selected material. Unavailable picks count as misses.",
+            )
+        )
     summary = ""
     if len(modes) > 1 and (root / "demo.mp4").exists() and (root / "chapters.csv").exists():
         with (root / "chapters.csv").open(newline="") as stream:
@@ -84,7 +118,11 @@ def review(root, meta=None, chapters=None):
             for mark in marks
         )
         summary = f'<select id="summary" aria-label="Summary chapter"><option value="">Jump to results</option>{options}</select>'
-        clip = next(c for c in chapters if c["trial"] == "calibrated / 05_02")
+        clip = next(
+            c
+            for c in chapters
+            if c["trial"] == ("placed / 05_02" if placed else "calibrated / 05_02")
+        )
         subprocess.run(
             [
                 "ffmpeg",
@@ -92,7 +130,7 @@ def review(root, meta=None, chapters=None):
                 "error",
                 "-y",
                 "-ss",
-                str(clip["start_s"] + 2.4),
+                str(clip["start_s"] + (0.4 if placed else 2.4)),
                 "-i",
                 root / "demo.mp4",
                 "-frames:v",
@@ -106,6 +144,16 @@ def review(root, meta=None, chapters=None):
         page = page.replace("<video controls", '<video poster="poster.jpg" controls')
     for label, content in {
         "summary": summary,
+        "change": (
+            '<label>Outcome <select id="change"><option value="">All</option><option value="better">All sets improved vs V2</option><option value="worse">Any set worse vs V2</option><option value="wrong">False recovery</option></select></label>'
+            if guarded
+            else ""
+        ),
+        "guide": (
+            "<p>Changes below A and B are percentage points versus V2. Each one-second trace shows patch hits above region hits. False / rec. counts incorrect and total recovery events since the start of the chapter.</p>"
+            if guarded
+            else ""
+        ),
         "chapters": "\n".join(rows),
         "links": " ".join(f'<a href="{key}.csv">{value}</a>' for key, value in links.items()),
         "modes": "".join(

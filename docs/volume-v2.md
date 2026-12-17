@@ -1,5 +1,7 @@
 # Independent volume tracking • December 2026 comparison
 
+See the [V4 follow-up](volume-v4.md) for updated recovery results and the separate first-frame surface placement test.
+
 V2 ranked first on the 101 calibrated actions. It improved both sets over the matched V1 control, especially placement of the five named regions. The gap between V2 and V3 was only 0.04 percentage points. **V1 remains the default.** V2 misses many fast patches and its recovery events still include large position errors. V3's rotation test accepts some ambiguous matches.
 
 ## Reproduce the comparison

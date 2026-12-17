@@ -110,6 +110,12 @@ def score_case(task):
     if len(pred) != len(truth) or len(pred) != len(volume) + START:
         raise ValueError(f"{name}: incomplete replay")
     frames, samples, overlay = [], [], []
+    picks = None
+    if hashes.get("placed"):
+        cfg = read(root.parent / hashes["config"])["volume_markers"]
+        if not cfg["surface_picks"] or cfg["standing_frames"] or cfg["start_frame"] != START:
+            raise ValueError("Surface picks must be made once on the first action frame")
+        picks = [r["voxel_id"] for r in cfg["regions"]]
     previous = [None] * len(roles)
     with np.load(source / name / "display.npz") as archive:
         for i, (r, f, v) in enumerate(zip(pred[START:], truth[START:], volume, strict=True), START):
@@ -124,9 +130,26 @@ def score_case(task):
                 raise ValueError(f"{name}: misaligned frame {i}")
             geom = Geometry.from_objects(f["objects"], sim)
             if i == START:
-                anchors = bind(markers[: len(PATCHES)], geom, *surface(data, cameras, i, geom))
+                visible = surface(data, cameras, i, geom)
+                anchors = bind(markers[: len(PATCHES)], geom, *visible)
+                if picks is not None:
+                    # Bind to the selected material even if tracking cannot
+                    # collect enough support. A null pick remains a miss.
+                    seeds = {int(p[0]): p[1:4] for p in archive[str(i)]}
+                    for m, ident in zip(markers[len(PATCHES) :], picks, strict=True):
+                        if ident is not None and not np.allclose(
+                            m["position"], seeds[ident], atol=1.0e-9, rtol=0
+                        ):
+                            raise ValueError(f"{name}: seed moved during placement")
+                    selected = [
+                        dict(position=seeds[k], state="discovered")
+                        if k is not None
+                        else dict(position=[0, 0, 0], state="lost")
+                        for k in picks
+                    ]
+                    anchors.extend(bind(selected, geom, *visible))
                 parts = [a[0] if a is not None else None for a in anchors]
-                if not solid:
+                if not solid and picks is None:
                     labels = [o["part"] for o in f["objects"]]
                     parts.extend(
                         labels.index(role.replace("hip", "pelvis").replace("knee", "thigh"))
@@ -134,7 +157,7 @@ def score_case(task):
                     )
                 first_rotation = geom.rotations
             targets = [follow(a, geom) for a in anchors]
-            if not solid:
+            if not solid and picks is None:
                 targets.extend(reference(f, LOWER))
             fresh = set(archive[str(i)][:, 0])
             if len(fresh) != v["fresh"]:
@@ -181,7 +204,7 @@ def score_case(task):
                 )
                 stats.update(
                     speed_mps=speed,
-                    first_half=i < start_i + 15,
+                    first_half=i < start_i + 15 + int(picks is not None),
                     last_half=i >= end_i - 15,
                     confidence=marker["confidence"],
                     drift_cm=drift,
@@ -191,10 +214,22 @@ def score_case(task):
                     overlap=overlap(markers, j),
                     switch=match is not None and match != identities[j],
                 )
+                if "evidence" in marker:
+                    evidence = marker["evidence"]
+                    stats.update(
+                        id_shift_cm=100 * float(np.linalg.norm(evidence["id_motion"])),
+                        centroid_shift_cm=100 * float(np.linalg.norm(evidence["centroid_motion"])),
+                        best_cost=evidence["best_cost"],
+                        alternate_cost=evidence["alternate_cost"],
+                        ambiguous=evidence["ambiguous"],
+                        template_updated=evidence["updated"],
+                    )
+                    if evidence["updated"] and (evidence["ambiguous"] or marker["recovered"]):
+                        raise ValueError(f"{name} unsafe template update at {i}")
                 if match is not None:
                     identities[j] = match
                 entry = common | dict(group=group, role=role, **stats)
-                if group != "patch" or i != START:
+                if i != START or (group != "patch" and not hashes.get("placed")):
                     samples.append(entry)
                 details.append(stats)
             row = common | {k + "_ms": r[k + "_ms"] for k in STAGES}
@@ -215,7 +250,9 @@ def score_case(task):
                 retention_pct=v["retention_pct"],
                 moving_pct=v["moving_pct"],
                 patch_hits=None if i == START else sum(d["hit"] for d in details[:5]),
-                body_hits=None if solid else sum(d["hit"] for d in details[5:]),
+                body_hits=None
+                if solid or (i == START and hashes.get("placed"))
+                else sum(d["hit"] for d in details[5:]),
             )
             frames.append(row)
             overlay.append(
@@ -297,7 +334,8 @@ def evaluate(root, jobs):
     save(root / "manifest.json", manifest)
     tasks, chapters = [], []
     cursor = 0
-    for name in trial_names(manifest.get("suite", "original")):
+    suite = manifest.get("suite", "original")
+    for name in trial_names("calibrated" if suite == "placed" else suite):
         record = original["inputs"][name]
         tasks.append((root, source, record, manifest["trials"][name], cursor))
         chapters.append(dict(start_s=round(cursor / FPS, 3), trial=name, name=record["title"]))

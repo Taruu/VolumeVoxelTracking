@@ -4,12 +4,20 @@
 #include <optional>
 
 namespace vvt {
-enum class VolumeMode { V1, V2, V3 };
+enum class VolumeMode { V1, V2, V3, V4 };
 enum class CalibrationState { Disabled, Collecting, Accepted, Rejected };
 struct MarkerOptions {
   VolumeMode mode = VolumeMode::V1;
   int standingFrames = 0;
   bool recovery = true;
+  // Optional one-time picks from the first fresh cloud. Null means unavailable.
+  std::vector<std::optional<uint64_t>> regionVoxels{};
+};
+
+struct VolumeEvidence {
+  Vec idMotion{}, centroidMotion{};
+  double bestCost = 1, alternateCost = 1;
+  bool ambiguous = false, updated = false;
 };
 
 // Independent selections are offsets from the initial cloud location in world-axis metres.
@@ -33,7 +41,9 @@ class VolumeMarkers {
     Template original, recent;
     Appearance seed;
     std::deque<History> history;
-    Vec pending{}, calibrated{};
+    Vec pending{}, calibrated{}, pendingStep{}, initialBias{};
+    double extent = .85;
+    VolumeEvidence evidence;
     int confirm = 0, stable = 0;
     bool recovered = false, interrupted = false;
     explicit Patch(double r) : radius(r) {}
@@ -65,6 +75,7 @@ public:
   const std::vector<VirtualTracker> &update(double time,
                                             const std::vector<VoxelSnapshot> &snapshot);
   CalibrationState status() const { return calibration; }
+  const VolumeEvidence &evidence(size_t i) const { return patches.at(i).evidence; }
   bool recovered(size_t i) const { return patches.at(i).recovered; }
 };
 } // namespace vvt

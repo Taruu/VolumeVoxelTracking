@@ -230,7 +230,80 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
   double gate = std::min(.12, .068 + extra * .45);
   Fit fixed = fit(p.original, nearby, point, gate, options.mode == VolumeMode::V3 && !missing);
   Fit recent = fit(p.recent, nearby, point, gate, false);
-  if (missing && options.recovery && fixed.score < .33) {
+  if (options.mode == VolumeMode::V4) {
+    bool island = p.extent < .4;
+    // Compare independent motion hypotheses before adapting either appearance
+    // or geometry. Keep a runner-up only for spatially distinct locations.
+    struct Match {
+      Vec center;
+      Fit original, recent;
+      double score;
+    };
+    const auto &last = p.history.back();
+    Vec coast = last.position + limited(last.velocity * std::min(gap, .22), .65);
+    Vec prior =
+        missing ? (p.confirm ? p.pending + p.pendingStep : coast) : m.position + m.velocity * dt;
+    std::vector<Match> matches;
+    auto propose = [&](Vec center, Fit a, Fit b) {
+      double innovation = cv::norm(center - prior);
+      double continuity = std::exp(-innovation / (.085 + travel));
+      double value = .48 * a.score + .32 * b.score + .20 * continuity;
+      matches.push_back({center, a, b, value});
+    };
+    propose(point, fixed, recent);
+    auto test = [&](Vec at) {
+      for (const auto &candidate : matches)
+        if (cv::norm(candidate.center - at) < .042)
+          return;
+      Cloud local;
+      for (auto v : cloud) {
+        Vec d = v->position - at;
+        if (d.dot(d) < reach * reach && p.seed.difference(v->appearance) < .45)
+          local.push_back(v);
+      }
+      propose(at, fit(p.original, local, at, gate, false), fit(p.recent, local, at, gate, false));
+    };
+    test(prior);
+    if (missing && options.recovery) {
+      test(m.position);
+      for (auto v : cloud) {
+        if (matches.size() >= 12)
+          break;
+        if (p.seed.difference(v->appearance) > .15 ||
+            cv::norm(v->position - prior) > .18 + std::min(.35, gap))
+          continue;
+        Vec at = v->position - p.initialBias;
+        if (std::none_of(matches.begin(), matches.end(),
+                         [&](const Match &q) { return cv::norm(q.center - at) < .095; }))
+          test(at);
+      }
+    } else if (travel > .05) {
+      test(m.position + m.velocity * dt * 1.5);
+      test(m.position + p.evidence.idMotion);
+    }
+    const auto &best = *std::max_element(matches.begin(), matches.end(),
+                                         [](auto &a, auto &b) { return a.score < b.score; });
+    double runner = 0;
+    for (auto &q : matches)
+      if (cv::norm(q.center - best.center) > .075)
+        runner = std::max(runner, q.score);
+    auto &ev = p.evidence;
+    ev.bestCost = 1 - best.score;
+    ev.alternateCost = 1 - runner;
+    ev.ambiguous = runner > 0 && best.score - runner < .02;
+    if (missing && options.recovery) {
+      if (ev.ambiguous || best.original.score < (island ? .30 : .40) || best.recent.score < .20 ||
+          best.original.pairs < 3 || cv::norm(best.center - prior) > .22 + travel)
+        return 0;
+      point = best.center;
+      fixed = best.original;
+      recent = best.recent;
+    } else if (best.score > matches.front().score + .14) {
+      point = best.center;
+      fixed = best.original;
+      recent = best.recent;
+    }
+  } else if (missing && options.recovery && fixed.score < .33) {
     // Test separated, appearance-compatible candidates against the frozen seed.
     Cloud tested;
     for (auto v : cloud) {
@@ -275,6 +348,6 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
     double innovation = cv::norm(point - last.position - last.velocity * dt);
     score *= 1. - .15 * std::clamp((innovation - .04) / .16, 0., 1.);
   }
-  return score;
+  return p.evidence.ambiguous ? score * .6 : score;
 }
 } // namespace vvt

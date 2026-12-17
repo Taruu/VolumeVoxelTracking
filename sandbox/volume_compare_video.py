@@ -15,7 +15,7 @@ from .mocap_video import BLUE
 from .runner import fingerprint
 from .sphere_video import GOLD, LINE, PANEL, RED
 from .volume_inputs import START, FPS, CONTROLS, names
-from .volume_matrix import MODES, SUITES
+from .volume_matrix import compared_modes, SUITES
 from .voxel_video import view, volume, pct
 
 XS = (462, 946, 1430)
@@ -43,7 +43,7 @@ def value(image, x, y, text, size=21, color=WHITE, right=False):
     dst[:] = cv.add(a, cv.multiply(dst, cv.cvtColor(b, cv.COLOR_GRAY2BGR), scale=1 / 255))
 
 
-def layout(number, suite, case, label):
+def layout(number, suite, case, label, modes):
     img = np.full((1080, 1920, 3), INK, np.uint8)
     warning = "    /    MODEL WARNING" if case["model_pass"] is False else ""
     title(
@@ -60,8 +60,10 @@ def layout(number, suite, case, label):
     cv.line(img, (32, 120), (1888, 120), LINE, 2)
     title(img, "VIRTUAL CAMERAS", 31, 145, 21, BLUE, True)
     title(img, "2 PAIRS", 432, 146, 19, GRAY, True, True)
+    guarded = "v4" in modes
+    last = "V4    /    Adaptive context" if guarded else "V3    /    Rigid fit"
     for k, (x, label) in enumerate(
-        zip(XS, ("V1    /    Centroid", "V2    /    Template", "V3    /    Rigid fit"), strict=True)
+        zip(XS, ("V1    /    Centroid", "V2    /    Template", last), strict=True)
     ):
         title(img, label, x, 140, 26, STYLE[k], True)
         cv.line(img, (x, 184), (x + W, 184), STYLE[k], 3)
@@ -74,13 +76,15 @@ def layout(number, suite, case, label):
             title(img, name, left + 8, y + 5, 18, GRAY, True)
         if case["family"] == "solid":
             title(img, "RIGID CONTROL    /    PATCHES ONLY", x, 780, 19, GRAY, True)
-        for j, name in enumerate(["Confidence", "Voxels / marker", "Recovered"]):
+        for j, name in enumerate(
+            ["Confidence", "Voxels / marker", "False / rec." if guarded else "Recovered"]
+        ):
             title(img, name, x + [0, 153, 328][j], 854, 18, GRAY, True)
         cv.line(img, (x, 844), (x + W, 844), LINE)
     title(img, "FRESH VOXELS", 32, 521, 18, GRAY, True)
     title(img, "COVERAGE", 432, 521, 18, GRAY, True, True)
     title(img, "PROCESSING", 31, 618, 19, BLUE, True)
-    for j, key in enumerate(("V1", "V2", "V3")):
+    for j, key in enumerate(m.upper() for m in modes):
         title(img, key, 246 + j * 92, 618, 19, STYLE[j], True, True)
     for j, label in enumerate(("Markers  ms", "Engine  ms", "Total  ms", "CPU  % core")):
         title(img, label, 31, 661 + j * 46, 21)
@@ -102,7 +106,7 @@ def layout(number, suite, case, label):
     return img
 
 
-def panel(img, x, board, project, row, data, case):
+def panel(img, x, board, project, row, data, case, history=None):
     cloud = img[190 : 190 + H, x : x + W]
     cloud[:] = board
     markers = row["volume_markers"]
@@ -165,11 +169,42 @@ def panel(img, x, board, project, row, data, case):
     value(img, x, 882, pct(100 * np.mean([m["confidence"] for m in markers])), 24)
     value(img, x + 153, 882, f"{np.mean([m['voxel_count'] for m in markers]):.1f}", 24)
     count = sum(m["recovered"] for m in markers)
-    value(img, x + 328, 882, count, 24, RECOVER if count else GRAY)
-    if x == XS[-1]:
-        count = sum(m["rotation_valid"] for m in markers)
-        cloud[H - 32 : H, 0:155] = INK
-        value(cloud, 8, H - 36, f"Rotation   {count}/{len(markers)}", 17, BLUE)
+    if history is not None:
+        wrong = sum(
+            m["recovered"] and (e is None or e > 10)
+            for m, e in zip(markers, data["errors"], strict=True)
+        )
+        history["wrong"] += wrong
+        history["total"] += count
+        totals = f"{history['wrong']} / {history['total']}" if x != XS[0] else "—"
+        value(img, x + 328, 882, totals, 24, RED if wrong else RECOVER if count else WHITE)
+        # One second of measured hit counts per set. Break the trace at phase boundaries.
+        if history.get("phase") != data["phase"]:
+            history["trace"] = []
+            history["phase"] = data["phase"]
+        trace = history["trace"]
+        trace.append((data["patch_hits"], data["body_hits"]))
+        del trace[:-FPS]
+        for j, hits in enumerate(reversed(trace)):
+            for k, hit in enumerate(hits):
+                if hit is None:
+                    continue
+                y = H - 24 + k * 11
+                col = MINT if hit >= 4 else GOLD if hit >= 2 else RED
+                span = 1 + hit
+                cloud[y + 7 - span : y + 7, W - 8 - 11 * j - 9 : W - 8 - 11 * j] = col
+        value(cloud, 4, H - 34, "Hits   ·   1 s", 16, GRAY)
+        if x == XS[-1]:
+            ambiguous = sum(m["evidence"]["ambiguous"] for m in markers)
+            if ambiguous and row["calibration"] != "rejected":
+                cloud[6:37, 5:190] = INK
+                value(cloud, 12, 7, f"Ambiguous    {ambiguous}", 18, GOLD)
+    else:
+        value(img, x + 328, 882, count, 24, RECOVER if count else GRAY)
+        if x == XS[-1]:
+            count = sum(m["rotation_valid"] for m in markers)
+            cloud[H - 32 : H, 0:155] = INK
+            value(cloud, 8, H - 36, f"Rotation   {count}/{len(markers)}", 17, BLUE)
     if row["calibration"] == "rejected":
         cv.rectangle(cloud, (10, 10), (220, 44), INK, -1)
         value(cloud, 17, 11, "Calibration failed", 20, RED)
@@ -177,7 +212,8 @@ def panel(img, x, board, project, row, data, case):
 
 def frames(root, suite, index, number):
     cv.setNumThreads(1)
-    runs = [root / suite / m for m in MODES]
+    modes = compared_modes(root)
+    runs = [root / suite / m for m in modes]
     manifests = [read(d / "manifest.json") for d in runs]
     cases = [m["cases"][index] for m in manifests]
     name = cases[0]["name"]
@@ -218,7 +254,8 @@ def frames(root, suite, index, number):
     def project(p):
         return np.rint(camera[1](p) * [W / 724, H / 668]).astype(np.int32)
 
-    base = layout(number, suite, cases[0], record["title"])
+    base = layout(number, suite, cases[0], record["title"], modes)
+    histories = [dict(wrong=0, total=0) if "v4" in modes else None for _ in modes]
     streams = []
     try:
         for j in range(4):
@@ -266,7 +303,7 @@ def frames(root, suite, index, number):
                 row = rows[k][i]
                 if row["frame"] != i + START or row["frame"] != overlays[k][i]["frame"]:
                     raise ValueError("Frame alignment")
-                panel(img, x, board, project, row, overlays[k][i], cases[k])
+                panel(img, x, board, project, row, overlays[k][i], cases[k], histories[k])
                 for j, key in enumerate(("marker_ms", "algorithm_ms", "total_ms", "cpu_ms")):
                     v = row[key]
                     if j == 3:
@@ -304,7 +341,7 @@ def part(task):
     root, suite, index, number = task
     name = names(suite)[index]
     deps = [fingerprint(Path(__file__)), fingerprint(Path(__file__).with_name("voxel_video.py"))]
-    for mode in MODES:
+    for mode in compared_modes(root):
         meta = read(root / suite / mode / "manifest.json")
         deps.append([meta["source_hash"], meta["trials"][name], meta["cases"][index]])
     return root / "segments" / f"{number:03}-{digest(deps)}.mp4"
@@ -319,10 +356,11 @@ def segment(task):
     return path.name
 
 
-def render(root, jobs):
+def render(root, jobs, suite=None):
     (root / "segments").mkdir(exist_ok=True)
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        for name in pool.map(segment, sequence(root)):
+        tasks = (t for t in sequence(root) if suite is None or t[1] == suite)
+        for name in pool.map(segment, tasks):
             print("Encoded", name, flush=True)
 
 
@@ -330,5 +368,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--suite", choices=SUITES)
     args = parser.parse_args()
-    render(args.root, args.jobs)
+    render(args.root, args.jobs, args.suite)

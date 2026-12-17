@@ -115,18 +115,37 @@ int main(int argc, char **argv) try {
       throw std::invalid_argument("Choose one marker model per replay");
     const auto &vol = settings.at("volume_markers");
     std::vector<Selection> regions;
+    bool placed = vol.value("surface_picks", false);
     for (auto &s : vol.at("regions"))
-      regions.push_back({vec(s.at("offset")), s.at("radius")});
+      regions.push_back({placed ? Vec{} : vec(s.at("offset")), s.at("radius")});
     std::string mode = vol.value("mode", "v1");
-    versions =
-        mode == "all" ? std::vector<std::string>{"v1", "v2", "v3"} : std::vector<std::string>{mode};
+    if (mode == "all" || mode == "compare") {
+      versions = {"v1", "v2", mode == "all" ? "v3" : "v4"};
+      if (mode == "compare" && vol.value("ablation", false))
+        versions.push_back("v4_raw");
+    } else {
+      versions = {mode};
+    }
     for (auto &version : versions) {
-      if (version != "v1" && version != "v2" && version != "v3")
+      VolumeMode algorithm;
+      if (version == "v1")
+        algorithm = VolumeMode::V1;
+      else if (version == "v2")
+        algorithm = VolumeMode::V2;
+      else if (version == "v3")
+        algorithm = VolumeMode::V3;
+      else if (version == "v4" || version == "v4_raw")
+        algorithm = VolumeMode::V4;
+      else
         throw std::invalid_argument("Unknown volume mode");
-      MarkerOptions options{version == "v1"   ? VolumeMode::V1
-                            : version == "v2" ? VolumeMode::V2
-                                              : VolumeMode::V3,
-                            vol.value("standing_frames", 0), vol.value("recovery", true)};
+      MarkerOptions options{algorithm, vol.value("standing_frames", 0),
+                            version != "v4_raw" && vol.value("recovery", true)};
+      if (placed)
+        for (auto &s : vol.at("regions")) {
+          auto &id = s.at("voxel_id");
+          options.regionVoxels.push_back(id.is_null() ? std::nullopt
+                                                      : std::optional{id.get<uint64_t>()});
+        }
       markers.emplace_back(vol.at("automatic").get<size_t>(), regions, options);
     }
   }
@@ -272,6 +291,13 @@ int main(int argc, char **argv) try {
         json marker = serialize(v);
         marker["support_ids"] = v.voxelIDs;
         marker["recovered"] = markers[j].recovered(v.id - 1);
+        if (versions[j] == "v4" || versions[j] == "v4_raw") {
+          const auto &ev = markers[j].evidence(v.id - 1);
+          marker["evidence"] = {
+              {"id_motion", array(ev.idMotion)}, {"centroid_motion", array(ev.centroidMotion)},
+              {"best_cost", ev.bestCost},        {"alternate_cost", ev.alternateCost},
+              {"ambiguous", ev.ambiguous},       {"updated", ev.updated}};
+        }
         entry["volume_markers"].push_back(std::move(marker));
       }
     }

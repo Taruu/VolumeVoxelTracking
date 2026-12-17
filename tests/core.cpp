@@ -609,3 +609,104 @@ TEST(VolumeMarkers, CalibrationSelectsDistinctSupportAndNeverRestarts) {
     EXPECT_EQ(m.state, State::Lost);
   EXPECT_THROW(VolumeMarkers(1, {}, {VolumeMode::V2, -1}), std::invalid_argument);
 }
+
+TEST(VolumeMarkers, AdaptiveContextFreezesAmbiguousMatches) {
+  // Symmetric clusters both match the original exactly. A later clean view
+  // should still have to pass three confirmations against the frozen seed.
+  std::vector<VoxelSnapshot> original;
+  for (int x : {0, -1, 1})
+    for (int y : {0, -1, 1})
+      original.push_back(
+          {original.size() + 1, 0, {x * .02, y * .02, 0}, 1, 0, {{120, 190, 45}, true}});
+  VolumeMarkers tracking(1, {}, {VolumeMode::V4});
+  const auto seed = tracking.update(0, original)[0];
+  ASSERT_EQ(seed.state, State::Discovered);
+  tracking.update(.25, {});
+  std::vector<VoxelSnapshot> copies;
+  for (double offset : {-.14, .14})
+    for (auto p : original) {
+      p.position[0] += offset;
+      p.id = copies.size() + 100;
+      copies.push_back(p);
+    }
+  for (int j = 0; j < 4; ++j) {
+    EXPECT_EQ(tracking.update(.30 + j / 30., copies)[0].state, State::Lost);
+    auto evidence = tracking.evidence(0);
+    EXPECT_TRUE(evidence.ambiguous);
+    EXPECT_NEAR(evidence.bestCost, evidence.alternateCost, 1e-8);
+    EXPECT_FALSE(evidence.updated);
+    EXPECT_FALSE(tracking.recovered(0));
+  }
+  for (auto &p : original)
+    p.id += 200;
+  EXPECT_EQ(tracking.update(.45, original)[0].state, State::Lost);
+  EXPECT_EQ(tracking.update(.48, original)[0].state, State::Lost);
+  auto back = tracking.update(.51, original)[0];
+  EXPECT_EQ(back.id, seed.id);
+  EXPECT_EQ(back.state, State::Tracking);
+  EXPECT_TRUE(tracking.recovered(0));
+  EXPECT_FALSE(tracking.evidence(0).updated);
+  EXPECT_LT(cv::norm(back.position - seed.position), .005);
+}
+
+TEST(VolumeMarkers, AdaptiveContextRejectsDistantColorMotion) {
+  VolumeMarkers tracker(1, {}, {VolumeMode::V4});
+  auto points = patchCloud();
+  auto seed = tracker.update(0, points)[0];
+  auto copy = points;
+  for (auto p : copy) {
+    p.position[0] += .56;
+    p.id += 100;
+    points.push_back(p);
+  }
+  for (int j = 1; j <= 6; ++j) {
+    auto track = tracker.update(j / 30., points)[0];
+    EXPECT_EQ(track.state, State::Tracking);
+    EXPECT_LT(cv::norm(track.position - seed.position), .001);
+    EXPECT_FALSE(track.rotationValid);
+  }
+  Vec motion(.04, 0, 0);
+  for (auto &v : points)
+    v.position += motion;
+  auto moved = tracker.update(7. / 30., points)[0];
+  EXPECT_LT(cv::norm(moved.position - seed.position - motion), .008);
+  EXPECT_LT(cv::norm(tracker.evidence(0).idMotion - motion), 1.e-6);
+  EXPECT_TRUE(tracker.evidence(0).updated);
+}
+
+TEST(VolumeMarkers, RecoveryControlSkipsConfirmation) {
+  auto points = patchCloud();
+  VolumeMarkers tracker(1, {}, {VolumeMode::V4, 0, false});
+  tracker.update(0, points);
+  EXPECT_EQ(tracker.update(.3, {})[0].state, State::Lost);
+  EXPECT_EQ(tracker.update(.34, points)[0].state, State::Tracking);
+  EXPECT_FALSE(tracker.recovered(0));
+}
+
+TEST(VolumeMarkers, FirstFrameSurfacePickIgnoresNeutralOffsetsAndDoesNotSnap) {
+  for (auto mode : {VolumeMode::V1, VolumeMode::V2, VolumeMode::V4}) {
+    auto points = patchCloud();
+    MarkerOptions opts{mode, 0, true, {points[0].id, std::nullopt, 500}};
+    VolumeMarkers tracking(1, {{{2., 3., 1.}, .09}, {{}, .09}, {{}, .09}}, opts);
+    auto first = tracking.update(.0, points);
+    ASSERT_EQ(first.size(), 4u);
+    EXPECT_EQ(first[1].state, State::Discovered);
+    EXPECT_EQ(first[1].position, points[0].position);
+    EXPECT_EQ(first[2].state, State::Lost);
+    EXPECT_EQ(first[3].state, State::Lost);
+    for (auto &p : points) {
+      p.position += Vec(.018, .012, .005);
+      p.id += 499;
+    }
+    auto next = tracking.update(.033, points);
+    EXPECT_EQ(next[1].state, State::Tracking);
+    EXPECT_LT(cv::norm(next[1].position - points[0].position), .01);
+    EXPECT_EQ(next[2].state, State::Lost);
+    // Voxel 500 first appears on the second frame. It was never selected.
+    EXPECT_EQ(next[3].state, State::Lost);
+  }
+  EXPECT_THROW(VolumeMarkers(0, {{{}, .09}}, {VolumeMode::V4, 30, true, {1}}),
+               std::invalid_argument);
+  EXPECT_THROW(VolumeMarkers(0, {{{}, .09}}, {VolumeMode::V4, 0, true, {1, 2}}),
+               std::invalid_argument);
+}

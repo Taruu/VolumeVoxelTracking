@@ -73,6 +73,23 @@ def track_metrics(samples):
     )
 
 
+def episodes(series):
+    """From the first of three misses through the third consecutive hit, or EOF."""
+    hits = misses = 0
+    start = None
+    for i, sample in enumerate(series):
+        hits = hits + 1 if sample["hit"] else 0
+        misses = 0 if sample["hit"] else misses + 1
+        if start is None and misses == 3:
+            start = series[i - 2]["frame"]
+        if start is not None and hits == 3:
+            end = sample["frame"]
+            yield dict(start=start, confirmed=end, elapsed_s=(end - start) / FPS, missed=False)
+            start = None
+    if start is not None:
+        yield dict(start=start, confirmed=None, elapsed_s=None, missed=True)
+
+
 def diagnostics(root, samples):
     by_track = defaultdict(list)
     by_speed = defaultdict(list)
@@ -82,11 +99,13 @@ def diagnostics(root, samples):
         by_speed[s["phase"], s["group"], band(s["speed_mps"])].append(s)
         if s["measured"]:
             bins[s["phase"], s["group"], min(9, int(10 * s["confidence"]))].append(s)
+    recovery = []
     tracks = []
     failures = []
     for (name, phase, group, role), series in by_track.items():
         key = dict(name=name, phase=phase, group=group, role=role)
         tracks.append(key | track_metrics(series))
+        recovery.extend(key | e for e in episodes(series))
         streak = []
         for s in series + [None]:
             if s and not s["hit"]:
@@ -134,6 +153,7 @@ def diagnostics(root, samples):
     ]
     for key, rows in [
         ("tracks", tracks),
+        ("recovery", recovery),
         ("failures", failures),
         ("speeds", speeds),
         ("confidence", confidence),
@@ -169,6 +189,7 @@ def extra(rows):
         identity_switches=sum(s["switch"] for s in rows),
         overlap_pct=percent(sum(s["overlap"] > 0.5 for s in rows), n),
         recovered=len(rec),
+        false_recoveries=sum(not s["hit"] for s in rec),
         false_recovery_pct=percent(sum(not s["hit"] for s in rec), len(rec)),
         stationary_jitter_cm=float(np.sqrt(np.mean(np.square(jitter)))) if jitter else None,
         rotation_valid_pct=percent(sum(s["rotation_valid"] for s in rows), n),

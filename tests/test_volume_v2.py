@@ -1,4 +1,5 @@
 import csv
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,8 +11,10 @@ from sandbox.human import NAMES, PARTS, skeleton
 from sandbox.volume_compare import ranking, timing, SCORES
 from sandbox.volume_inputs import ACTION, CONTROLS, FPS, START, extend, names, phase
 from sandbox.volume_matrix import MODES, SUITES, config
-from sandbox.volume_metrics import band, track_metrics, angle, overlap
+from sandbox.volume_metrics import band, track_metrics, angle, overlap, episodes
 from sandbox.volume_stress import missing
+from sandbox.volume_score import bind, follow, sample
+from sandbox.volume_placement import pick, placement
 from sandbox.volume_drift import drift
 from sandbox.volume_review import stats
 from sandbox.voxel_scenes import component
@@ -165,3 +168,77 @@ class Volumes(unittest.TestCase):
         self.assertEqual(data["error"], "high")
         self.assertEqual(data["speed"], "3+")
         self.assertEqual(data["scores"], ["90.0%", "0.0%"])
+
+    def test_repeated_failures_need_full_confirmation(self):
+        # A two-frame hit between two misses is not a full recovery.
+        seq = [1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1]
+        rows = [dict(hit=bool(h), frame=START + i) for i, h in enumerate(seq)]
+        first, second = episodes(rows)
+        self.assertEqual(first["start"], 13)
+        self.assertEqual(first["confirmed"], 21)
+        self.assertAlmostEqual(first["elapsed_s"], 8 / FPS)
+        self.assertFalse(first["missed"])
+        self.assertEqual(second["start"], 22)
+        self.assertIsNone(second["elapsed_s"])
+        self.assertTrue(second["missed"])
+        self.assertEqual(list(episodes(rows[:3])), [])
+
+    def test_review_uses_paired_scores_in_percentage_points(self):
+        old = dict(patch_within10_pct=47, body_within10_pct=35)
+        new = dict(patch_within10_pct=51, body_within10_pct=33, body_false_recoveries=3)
+        self.assertEqual(stats(new, old)["delta"], [4, -2])
+        self.assertEqual(stats(new, old)["wrong"], 3)
+        self.assertEqual(stats(dict(patch_within10_pct=54), old)["delta"], [7, None])
+
+    def test_nearest_visible_pick_is_on_the_right_part(self):
+        labels = ["left_thigh", "left_shin", "right_thigh", "chair", "pelvis"]
+        cloud = SimpleNamespace(
+            ids=np.arange(6),
+            parts=[0, 1, 2, 3, -1, 4],
+            xyz=np.array(
+                [[0.09, 0, 0], [0.04, 0, 0], [0.01, 0, 0], [0.0, 0, 0], [0.002, 0, 0], [0.05, 0, 0]]
+            ),
+        )
+        self.assertEqual(pick(cloud, labels, np.zeros(3), "left_knee"), 1)
+        self.assertEqual(pick(cloud, labels, np.zeros(3), "right_knee"), 2)
+        self.assertEqual(pick(cloud, labels, np.zeros(3), "hip"), 5)
+        self.assertIsNone(pick(cloud, labels, np.zeros(3), "right_foot"))
+        with self.assertRaises(ValueError):
+            placement(dict(frame=START + 1), cloud)
+
+    def test_surface_config_has_no_coordinates_or_later_motion(self):
+        items = [
+            component("body", n, p, PARTS[n], "sphere", r)
+            for n, (p, r) in zip(NAMES, skeleton("human_still", 0.4, 1.4), strict=True)
+        ]
+        cloud = SimpleNamespace(
+            ids=[17], parts=[NAMES.index("pelvis")], xyz=np.array([[0.1, 0.9, 0.0]])
+        )
+        cfg, audit = placement(dict(frame=START, objects=items), cloud)
+        self.assertEqual(cfg["automatic"], 5)
+        self.assertEqual(cfg["standing_frames"], 0)
+        self.assertTrue(cfg["surface_picks"])
+        self.assertEqual([r["voxel_id"] for r in cfg["regions"]], [17, None, None, None, None])
+        self.assertTrue(all(set(r) == {"voxel_id", "radius"} for r in cfg["regions"]))
+        self.assertEqual(len(audit), 5)
+
+    def test_surface_reference_moves_with_the_same_material(self):
+        origin = SimpleNamespace(centers=np.zeros((1, 3)), rotations=[np.eye(3)])
+        point = np.array([0.1, 0, 0])
+        anchors = bind(
+            [dict(position=point, state="discovered"), dict(position=point, state="lost")],
+            origin,
+            np.array([point]),
+            np.array([0]),
+        )
+        moved = SimpleNamespace(
+            centers=np.array([[1.0, 2.0, 0.0]]),
+            rotations=[Rotation.from_euler("z", 90, degrees=True).as_matrix()],
+        )
+        expected = follow(anchors[0], moved)
+        np.testing.assert_allclose(expected, [1.0, 2.1, 0.0])
+        self.assertIsNone(follow(anchors[1], moved))
+        marker = dict(position=expected, state="tracking", voxel_count=5)
+        self.assertTrue(sample(marker, expected, None)[0]["hit"])
+        self.assertFalse(sample(marker, None, None)[0]["hit"])
+        self.assertFalse(sample(marker | {"state": "predicted"}, expected, None)[0]["hit"])

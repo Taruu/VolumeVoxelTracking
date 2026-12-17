@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Run from the repository root in the active Python environment.
 set -euo pipefail
+candidate=${VOLUME_CANDIDATE:-v3}
+if [[ "$candidate" != v3 && "$candidate" != v4 ]]; then
+    echo "Expected VOLUME_CANDIDATE=v3 or v4" >&2
+    exit 2
+fi
 out=${1:-runs/volume-v2}
 source_dir=${2:-"$out/voxels"}
 jobs=${JOBS:-4}
@@ -26,17 +31,29 @@ python -m sandbox.volume_checks "$source_dir" "$out/calibrated"
 results="$out/results"
 # Pin the entire script with taskset to choose the CPU allocation.
 python -m sandbox.volume_matrix --original "$source_dir" --calibrated "$out/calibrated" \
-    --stress "$out/stress" --out "$results"
+    --stress "$out/stress" --out "$results" --candidate "$candidate"
 for suite in original calibrated stress; do
-    for tracker in v1 v2 v3; do
+    for tracker in v1 v2 "$candidate"; do
         python -m sandbox.volume_bench --stage score --out "$results/$suite/$tracker" --jobs "$jobs"
     done
 done
-# Isolate template matching from expanded recovery on the same calibrated inputs.
-python -m sandbox.volume_bench --stage replay --source "$out/calibrated" --out "$out/template" \
-    --suite calibrated --tracker v2 --no-recovery
-python -m sandbox.volume_bench --stage score --out "$out/template" --jobs "$jobs"
+# V4 also measures the control in the same reconstruction on pass one.
+if [[ "$candidate" == v4 ]]; then
+    control="$results/calibrated/v4_raw"
+else
+    control="$out/template"
+    python -m sandbox.volume_bench --stage replay --source "$out/calibrated" --out "$control" \
+        --suite calibrated --tracker v2 --no-recovery
+fi
+python -m sandbox.volume_bench --stage score --out "$control" --jobs "$jobs"
 
 python -m sandbox.volume_compare_video "$results" --jobs "$jobs"
-python -m sandbox.volume_compare "$results" --assemble --ablation "$out/template"
+python -m sandbox.volume_compare "$results" --assemble --ablation "$control"
 python -m sandbox.verify_video "$results"
+
+if [[ "$candidate" == v4 ]]; then
+    # Keep known surface placement out of the calibration and stress denominators.
+    python -m sandbox.volume_placement --source "$source_dir" --out "$out/surface" --jobs "$jobs" --baseline "$results"
+    python -m sandbox.volume_placement_video "$out/surface" --jobs "$jobs"
+    python -m sandbox.verify_video "$out/surface"
+fi

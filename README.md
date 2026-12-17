@@ -2,9 +2,9 @@
 
 Track independent virtual markers on moving 3D surfaces using a local C++20 CPU engine. Four simulated cameras feed two stereo pairs. The engine reconstructs persistent voxels, and each marker follows nearby geometry and color. The Python lab renders inputs, measures tracking error and creates chaptered test videos.
 
-**Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. V2 uses persistent templates and optional standing calibration. V3 tests local rigid registration. The articulated body solver remains a separate experiment.
+**Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. V4 compares multiple local matches and freezes template updates when the match is ambiguous. A separate movement test places the hip, knees and feet directly on visible voxels in the first recorded pose. The articulated body solver remains a separate experiment.
 
-[Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [228-trial comparison](docs/volume-v2.md)
+[Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
 
 ## Build on Linux
 
@@ -72,9 +72,17 @@ Use `--list` to inspect work before running, `--cases` to select exact case name
 
 Include [vvt/volume.hpp](core/include/vvt/volume.hpp) and call `VolumeMarkers::update(time, engine.snapshot())` after processing each camera set. Construct a new marker set for each sequence. Automatic patches and user-specified offsets move independently. V1 remains the default. V2 estimates positions and confirms recovery over three observations. V3 provides an experimental rotation estimate whose reliability depends on surface detail.
 
+Use `VolumeMode::V4` for the position and recovery experiment. On 101 standing starts, V4 kept 54.5% of automatic patches and 67.1% of named regions within 10 cm during the actions. The [V4 protocol](docs/volume-v4.md) also tests motion after picking the nearest visible voxel on each intended body part. This gives the tracker a one-time placement on the actual pose. Both marker sets start scoring on the following frame.
+
+```sh
+bash scripts/volume-v4.sh runs/volume-v4
+```
+
+Open `surface/review.html` for the 101 movement tests or `results/review.html` for the 228 standard trials. Each folder includes its own chaptered `demo.mp4`. Supply a completed voxel run as the optional second argument to reuse the original camera recordings.
+
 The [matched V2 comparison](docs/volume-v2.md) covers 107 original trials, 101 standing starts and 20 stress tests. With standing calibration, V2 kept 50.3% of patch samples and 61.9% of named regions within 10 cm during the actions. V1 scored 45.0% and 24.6% on the same recordings.
 
-Run the full matrix from the activated environment. The optional second argument reuses a completed voxel benchmark.
+Run the earlier V1/V2/V3 matrix from the activated environment. The optional second argument reuses a completed voxel benchmark.
 
 ```sh
 bash scripts/volume-v2.sh runs/volume-v2

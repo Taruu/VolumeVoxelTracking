@@ -18,7 +18,7 @@ from .sphere_bench import write_table
 from .volume_compare_video import part, sequence
 from .volume_drift import drift
 from .volume_inputs import START, FPS, CONTROLS, names
-from .volume_matrix import MODES, SUITES
+from .volume_matrix import SUITES, compared_modes
 from .volume_review import review
 
 SETS = ("patch", "body")
@@ -33,9 +33,9 @@ def rows(path):
 
 def timing(root, suite, cases):
     expected = [(c["name"], i + START) for c in cases for i in range(c["active_frames"])]
-    runs = {mode: [] for mode in MODES}
+    runs = {mode: [] for mode in compared_modes(root)}
     for r in range(3):
-        data = {mode: [] for mode in MODES}
+        data = {mode: [] for mode in runs}
         for row in rows(root / suite / f"timing-{r}.csv"):
             if int(row["repeat"]) != r:
                 raise ValueError("Unexpected timing repeat")
@@ -137,26 +137,50 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
             "| --- | --- | ---: | ---: |",
         ]
     )
-    for mode in MODES:
+    for mode in compared_modes(root):
         for row in rows(root / "calibrated" / mode / "phases.csv"):
             if row["name"] == "all":
                 text.append(
                     f"| {mode} | {row['phase']} | {float(row[SCORES[0]]):.2f}% | {float(row[SCORES[1]]):.2f}% |"
                 )
+    candidate = "v4" if "v4" in compared_modes(root) else "v2"
     if ablation:
         control = read(ablation / "manifest.json")
-        matched = read(root / "calibrated/v2/manifest.json")
+        matched = read(root / "calibrated" / candidate / "manifest.json")
         if (
             not control["complete"]
             or control["recovery"]
             or any(control[k] != matched[k] for k in ("source_hash", "binary", "suite", "tracker"))
         ):
-            raise ValueError("Ablation does not match calibrated V2 inputs")
+            raise ValueError(f"Ablation does not match calibrated {candidate.upper()} inputs")
         result = next(g for g in control["groups"] if g["group"] == "all")
         text.extend(
             [
                 "",
-                f"With expanded recovery and confirmation disabled, V2 measured {result[SCORES[0]]:.2f}% of patches and {result[SCORES[1]]:.2f}% of regions within 10 cm. This standalone run contributes accuracy only.",
+                f"With expanded recovery and confirmation disabled, {candidate.upper()} measured {result[SCORES[0]]:.2f}% of patches and {result[SCORES[1]]:.2f}% of regions within 10 cm. The recovery control contributes accuracy only.",
+            ]
+        )
+    if candidate == "v4":
+        text.extend(
+            [
+                "",
+                "## Recovery and drift during calibrated actions",
+                "",
+                "| Mode | Markers | Wrong / reported recoveries | Unresolved failures / total | Median seconds to 3 hits | Drift P95 |",
+                "| --- | --- | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for r in rows(root / "recovery.csv"):
+            if r["suite"] != "calibrated" or r["tracker"] == "v1":
+                continue
+            seconds = f"{float(r['median_s']):.3f}" if r["median_s"] else "—"
+            text.append(
+                f"| {r['tracker']} | {r['group']} | {r['wrong']} / {r['events']} | {r['unresolved']} / {r['failures']} | {seconds} | {float(r['drift_p95_cm']):.1f} cm |"
+            )
+        text.extend(
+            [
+                "",
+                "Recovery events are tracker decisions. Offline failures begin with three consecutive misses and end at the third consecutive hit. Unresolved episodes include those cut off by the end of the action. Drift is measured on bound observations. Check coverage alongside drift.",
             ]
         )
     text.extend(
@@ -177,7 +201,7 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
     text.extend(
         [
             "",
-            "Times in ms. P95 columns use the median of three per-run percentiles. Late frames exceeded 33.33 ms. The total includes shared decode and reconstruction plus the selected update. CPU is normalized to one logical core at 30 Hz. Peak RSS includes all three modes.",
+            "Times in ms. P95 columns use the median of three per-run percentiles. Late frames exceeded 33.33 ms. The total includes shared decode and reconstruction plus the selected update. CPU is normalized to one logical core at 30 Hz. Peak RSS covers the shared replay process including any recovery control.",
             "",
             "## Longest action misses",
             "",
@@ -194,7 +218,9 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
             "",
             "[Full failure list](failures.csv) · [Trial selector](review.html) · [Matched stress pairs](controls.csv)",
             "",
-            "V3 rotation validity is an experimental estimate. The uniform cylinder has no observable axial reference. Its reported valid fraction is "
+            "V4 estimates position only. The comparison keeps the original marker selections."
+            if candidate == "v4"
+            else "V3 rotation validity is an experimental estimate. The uniform cylinder has no observable axial reference. Its reported valid fraction is "
             + f"{cases['stress', 'v3', 'spin_uniform']['patch_rotation_valid_pct']:.2f}%.",
         ]
     )
@@ -223,6 +249,65 @@ def speed_report(path, suite, mode, cmu):
         )
 
 
+def recovery_report(root, groups, offsets, suites=SUITES):
+    counts, detail = [], []
+    for suite in suites:
+        for mode, g in groups[suite, "all"].items():
+            records = list(rows(root / suite / mode / "recovery.csv"))
+            for r in records:
+                start = offsets[suite, r["name"]] + int(r["start"]) - START
+                detail.append(dict(suite=suite, tracker=mode, movie_s=round(start / FPS, 3), **r))
+            for k in SETS:
+                subset = [r for r in records if r["phase"] == "action" and r["group"] == k]
+                durations = [float(r["elapsed_s"]) for r in subset if r["elapsed_s"]]
+                counts.append(
+                    dict(
+                        suite=suite,
+                        tracker=mode,
+                        group=k,
+                        samples=g[k + "_samples"],
+                        within10_pct=g[k + "_within10_pct"],
+                        drift_p95_cm=g[k + "_drift_p95_cm"],
+                        lost_pct=g[k + "_lost_pct"],
+                        predicted_pct=g[k + "_predicted_pct"],
+                        events=g[k + "_recovered"],
+                        wrong=g[k + "_false_recoveries"],
+                        wrong_pct=g[k + "_false_recovery_pct"],
+                        failures=len(subset),
+                        unresolved=len(subset) - len(durations),
+                        median_s=np.median(durations) if durations else None,
+                        p95_s=np.percentile(durations, 95) if durations else None,
+                    )
+                )
+    write_table(root / "recovery.csv", counts)
+    write_table(root / "episodes.csv", detail)
+
+
+def noise_profile(root):
+    # Detailed breakdown is available from the scored pass. Use the same
+    # camera setup, motion, and frame indices for both sides of the comparison.
+    records = []
+    for mode in compared_modes(root):
+        for suite, name in (("original", "slide"), ("stress", "noise")):
+            frames = [f for f in rows(root / suite / mode / "frames.csv") if f["name"] == name]
+            values = dict(tracker=mode, trial=name, frames=len(frames))
+            for stage in (
+                "decode",
+                "stereo",
+                "voxel",
+                "association",
+                "marker",
+                "algorithm",
+                "total",
+            ):
+                samples = [float(f[stage + "_ms"]) for f in frames]
+                values[stage + "_p95_ms"] = np.percentile(samples, 95)
+            values["late"] = sum(float(f["total_ms"]) > 1000 / FPS for f in frames)
+            values["worst_frame"] = max(frames, key=lambda f: float(f["total_ms"]))["frame"]
+            records.append(values)
+    write_table(root / "noise_profile.csv", records)
+
+
 def reports(root, ablation=None):
     meta, groups, cases, trials, failures, paired, times = {}, {}, {}, [], [], [], []
     chapters, offsets, cursor = [], {}, 0
@@ -231,7 +316,7 @@ def reports(root, ablation=None):
     drift_rows = []
     for suite in SUITES:
         meta[suite] = {}
-        for mode in MODES:
+        for mode in compared_modes(root):
             path = root / suite / mode
             m = read(path / "manifest.json")
             meta[suite][mode] = m
@@ -328,6 +413,9 @@ def reports(root, ablation=None):
         ("failures", failures),
     ]:
         write_table(root / (label + ".csv"), stats)
+    if "v4" in compared_modes(root):
+        recovery_report(root, groups, offsets)
+        noise_profile(root)
     write_summary(root, groups, cases, trials, times, failures, ranked, machine, ablation)
     return meta, groups, times, chapters, cursor
 
@@ -353,7 +441,9 @@ def cards(groups, times, drift_rows):
             right="4 CAMERAS    /    30 Hz",
         ),
     )
-    windows = {(r["group"], r["window"]): r for r in drift_rows if r["tracker"] == "v2"}
+    guarded = "v4" in groups["original", "all"]
+    tracker = "v4" if guarded else "v2"
+    windows = {(r["group"], r["window"]): r for r in drift_rows if r["tracker"] == tracker}
 
     def phase_row(key, label):
         patch, body = (windows[k, key] for k in SETS)
@@ -368,7 +458,7 @@ def cards(groups, times, drift_rows):
     yield (
         "Drift",
         table(
-            "V2    /    96 CALIBRATED CMU WINDOWS",
+            tracker.upper() + "    /    96 CALIBRATED CMU WINDOWS",
             "When does accuracy drop?",
             "Each row samples one frame per recording. Each set has 480 markers. Outside counts measured errors over 10 cm.",
             ("CHECKPOINT", "PATCHES", "REGIONS", "OUTSIDE    A", "OUTSIDE    B"),
@@ -385,13 +475,43 @@ def cards(groups, times, drift_rows):
             right="4 CAMERAS    /    30 Hz",
         ),
     )
+    if guarded:
+        records = []
+        for mode in ("v2", "v4"):
+            group = groups["calibrated", "all"][mode]
+            for k in SETS:
+                events = group[k + "_recovered"]
+                wrong = group[k + "_false_recoveries"]
+                records.append(
+                    (
+                        mode.upper() + "    /    " + ("Patches" if k == "patch" else "Regions"),
+                        str(events - wrong),
+                        str(wrong),
+                        f"{group[k + '_lost_pct']:.1f}%",
+                        f"{group[k + '_drift_p95_cm']:.1f} cm",
+                    )
+                )
+        yield (
+            "Recovery",
+            table(
+                "101 CALIBRATED ACTIONS    /    ATTACHMENT",
+                "How often did recovery work?",
+                "Each event is checked against the original reference. Correct events are within 10 cm on the confirmation frame.",
+                ("MODE    /    MARKERS", "CORRECT", "WRONG", "LOST", "P95 DRIFT"),
+                records,
+                "Stricter confirmation can reject good matches too. Drift uses measured samples and excludes lost intervals.",
+                right="4 CAMERAS    /    30 Hz",
+            ),
+        )
     stress = table(
         "20 STRESS TESTS    /    POSITION",
         "Motion, occlusion and camera faults",
         "The stress set includes six long CMU windows. Rigid objects contribute only to the patch columns.",
         header,
         list(quality("stress", "all")),
-        "Rotation is experimental. Uniform cylinders have no observable spin reference.",
+        "V4 estimates position only. The uniform cylinder tests material drift when axial spin is ambiguous."
+        if guarded
+        else "Rotation is experimental. Uniform cylinders have no observable spin reference.",
         right="4 CAMERAS    /    30 Hz",
     )
     title(stress, "CALIBRATED ACTIONS    /    50% PATCHES + 50% REGIONS", 48, 696, 23, GRAY, True)
@@ -438,7 +558,7 @@ def cards(groups, times, drift_rows):
     title(
         load, "ALL TRIALS    /    MEAN CPU PER CORE    •    SLOWEST FRAME", 48, 696, 23, GRAY, True
     )
-    for j, mode in enumerate(MODES):
+    for j, mode in enumerate(groups["original", "all"]):
         selected = [t for t in times if t["tracker"] == mode]
         cpu = np.average(
             [t["cpu_pct_core"] for t in selected], weights=[t["frames_per_run"] for t in selected]
