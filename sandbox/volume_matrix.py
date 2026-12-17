@@ -18,11 +18,15 @@ from .volume_inputs import names, START, STAND
 MODES = ("v1", "v2", "v3")
 GUARDED = ("v1", "v2", "v4")
 MEMORY = ("v1", "v4", "v5")
+COOPERATIVE = ("v1", "v5", "v5_6")
+LINK_TEST = COOPERATIVE + ("v5_local",)
 STAGES = MEMORY + ("v5_1", "v5_2", "v5_3", "v5_4")
 SUITES = ("original", "calibrated", "stress")
 
 
 def compared_modes(root):
+    if any((root / s / "v5_6/manifest.json").is_file() for s in ("original", "placed")):
+        return COOPERATIVE
     if any((root / s / "v5/manifest.json").is_file() for s in ("original", "placed")):
         return MEMORY
     return (
@@ -72,7 +76,14 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
             raise ValueError("Placement requires all 101 original human recordings")
         info["suite"] = "placed"
     info["recovery"] = recovery
-    comparisons = {"all": MODES, "compare": GUARDED, "memory": MEMORY, "stages": STAGES}
+    comparisons = {
+        "all": MODES,
+        "compare": GUARDED,
+        "memory": MEMORY,
+        "stages": STAGES,
+        "cooperative": COOPERATIVE,
+        "links": LINK_TEST,
+    }
     shared = mode in comparisons
     modes = comparisons.get(mode, (mode,))
     ablation = mode == "compare" and suite == "calibrated" and repeat == 0
@@ -182,7 +193,7 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate", choices=("v3", "v4", "v5"), default="v3")
+    parser.add_argument("--candidate", choices=("v3", "v4", "v5", "v5_6"), default="v3")
     parser.add_argument("--passes", type=int, choices=(1, 3), default=3)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--original", type=Path, default=ROOT / "runs/voxel-v1")
@@ -203,7 +214,9 @@ def main():
                 ):
                     raise ValueError(f"{suite}: incompatible cached comparison")
                 continue
-            mode = {"v3": "all", "v4": "compare", "v5": "memory"}[args.candidate]
+            mode = {"v3": "all", "v4": "compare", "v5": "memory", "v5_6": "cooperative"}[
+                args.candidate
+            ]
             replay(getattr(args, suite), root, args.binary, suite, mode, repeat)
 
 

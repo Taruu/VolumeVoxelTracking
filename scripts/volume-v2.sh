@@ -2,8 +2,8 @@
 # Run from the repository root in the active Python environment.
 set -euo pipefail
 candidate=${VOLUME_CANDIDATE:-v3}
-if [[ "$candidate" != v3 && "$candidate" != v4 && "$candidate" != v5 ]]; then
-    echo "Expected VOLUME_CANDIDATE=v3, v4 or v5" >&2
+if [[ "$candidate" != v3 && "$candidate" != v4 && "$candidate" != v5 && "$candidate" != v5_6 ]]; then
+    echo "Expected VOLUME_CANDIDATE=v3, v4, v5 or v5_6" >&2
     exit 2
 fi
 out=${1:-runs/volume-v2}
@@ -35,14 +35,17 @@ python -m sandbox.volume_matrix --original "$source_dir" --calibrated "$out/cali
     --stress "$out/stress" --out "$results" --candidate "$candidate" --passes "$passes"
 middle=v2
 if [[ "$candidate" == v5 ]]; then middle=v4; fi
+if [[ "$candidate" == v5_6 ]]; then middle=v5; fi
 for suite in original calibrated stress; do
     for tracker in v1 "$middle" "$candidate"; do
         python -m sandbox.volume_bench --stage score --out "$results/$suite/$tracker" --jobs "$jobs"
     done
 done
-if [[ "$candidate" == v5 ]]; then
-    python -m sandbox.volume_placement --candidate stages --source "$source_dir" --out "$out/surface" --jobs "$jobs" --baseline "$results"
-    python -m sandbox.volume_neighbors "$out/surface"
+if [[ "$candidate" == v5 || "$candidate" == v5_6 ]]; then
+    placement=stages
+    if [[ "$candidate" == v5_6 ]]; then placement=v5_6; fi
+    python -m sandbox.volume_placement --candidate "$placement" --source "$source_dir" --out "$out/surface" --jobs "$jobs" --baseline "$results"
+    if [[ "$candidate" == v5 ]]; then python -m sandbox.volume_neighbors "$out/surface"; fi
     python -m sandbox.volume_placement_video "$out/surface" --jobs "$jobs"
     python -m sandbox.verify_video "$out/surface"
     python -m sandbox.volume_compare_video "$results" --jobs "$jobs"

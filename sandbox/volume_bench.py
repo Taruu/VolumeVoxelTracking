@@ -44,7 +44,7 @@ def main():
     parser.add_argument("--suite", choices=("original", "calibrated", "stress"), default="original")
     parser.add_argument(
         "--tracker",
-        choices=("v1", "v2", "v3", "v4", "v5", "v5_1", "v5_2", "v5_3", "v5_4"),
+        choices=("v1", "v2", "v3", "v4", "v5", "v5_1", "v5_2", "v5_3", "v5_4", "v5_6", "v5_local"),
         default="v1",
     )
     parser.add_argument("--source", type=Path, default=ROOT / "runs/voxel-v1")

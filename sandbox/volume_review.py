@@ -54,8 +54,8 @@ def review(root, meta=None, chapters=None):
         }
     rows = []
     modes = list(next(iter(meta.values())))
-    baseline = "v4" if "v5" in modes else "v2"
-    guarded = baseline in modes and "v4" in modes and len(modes) > 1
+    baseline = modes[1] if len(modes) > 1 else None
+    guarded = baseline is not None and "v3" not in modes
     if guarded:
         links.update(recovery="Recovery", episodes="Episodes")
     placed = list(meta) == ["placed"]
@@ -69,11 +69,15 @@ def review(root, meta=None, chapters=None):
             "failures": "Failures",
         }
     if placed and "v5" in modes:
-        links["confidence_audit"] = "Confidence"
+        links["confidence_audit"] = "V5 confidence"
         if (root / "neighbor_proposals.csv").exists():
             links.update(pair_distances="Distances", neighbor_proposals="Neighbor test")
         if (root / "stages.csv").exists():
             links["stages"] = "Stages"
+    if "v5_6" in modes and guarded:
+        links.update(cooperation="Shared positions", assists="Corrections")
+        if placed:
+            links.update(ablation="Voxel admission", trajectories="Marker changes")
     for suite, runs in meta.items():
         first = runs[modes[0]]
         inputs = read(Path(first["source"]) / "manifest.json")["inputs"]
@@ -157,9 +161,11 @@ def review(root, meta=None, chapters=None):
         if "v5" in modes
         else ""
     )
+    if "v5_6" in modes:
+        memory_guide = " Gold lines show accepted neighbor corrections. Links counts stable pairs. Assists counts corrected markers. New cells counts additions to local maps. V5.6 keeps V5 confidence before correction."
     for label, content in {
         "default_mode": modes[-1],
-        "baseline_mode": baseline,
+        "baseline_mode": baseline or "",
         "summary": summary,
         "change": (
             f'<label>Outcome <select id="change"><option value="">All</option><option value="better">All sets improved vs {baseline.upper()}</option><option value="worse">Any set worse vs {baseline.upper()}</option><option value="wrong">False recovery</option></select></label>'
@@ -174,7 +180,8 @@ def review(root, meta=None, chapters=None):
         "chapters": "\n".join(rows),
         "links": " ".join(f'<a href="{key}.csv">{value}</a>' for key, value in links.items()),
         "modes": "".join(
-            f'<option value="{escape(k)}">{escape(k.upper())}</option>' for k in modes
+            f'<option value="{escape(k)}">{escape(k.upper().replace("_6", ".6"))}</option>'
+            for k in modes
         ),
         "suites": "".join(f"<option>{escape(k)}</option>" for k in meta),
     }.items():

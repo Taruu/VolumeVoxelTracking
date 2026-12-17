@@ -12,8 +12,9 @@ struct MarkerOptions {
   bool recovery = true;
   // Optional one-time picks from the first fresh cloud. Null means unavailable.
   std::vector<std::optional<uint64_t>> regionVoxels{};
-  // Cumulative V5 experiments: memory, local motion, recovery, cameras, calibration.
+  // Cumulative V5 experiments: memory, local motion, recovery, cameras, calibration, cooperation.
   int stage = 5;
+  bool cooperation = true; // Stage six ablation: keep voxel admission, disable links.
 };
 
 struct VolumeEvidence {
@@ -21,6 +22,9 @@ struct VolumeEvidence {
   double bestCost = 1, alternateCost = 1;
   bool ambiguous = false, updated = false;
   bool drift = false;
+  int links = 0, provisional = 0, rejected = 0, admitted = 0;
+  std::vector<uint64_t> neighbors;
+  Vec correction{};
   int cells = 0, groups = 0, hypotheses = 0, views = 0;
   double agreement = 0, original = 0, rawConfidence = 0, extent = 0, elapsed = 0;
 };
@@ -51,7 +55,7 @@ class VolumeMarkers {
   };
   struct Memory {
     std::vector<Cell> cells;
-    Template working;
+    Template working, observed;
     std::vector<Hypothesis> hypotheses;
     int consistent = 0;
     double age = 0;
@@ -78,6 +82,14 @@ class VolumeMarkers {
     int pairs = 0;
     std::optional<Mat> rotation;
   };
+  struct Link {
+    double distance = 0, deviation = 0, strength = 0;
+  };
+  std::vector<Link> links;
+  std::vector<double> assistedUntil;
+  static bool compatible(const Patch &p, const VoxelSnapshot &v, Vec point);
+  static Cloud confirmed(Patch &p, const Cloud &cloud, Vec point);
+  void cooperate(const Cloud &cloud, double time, double elapsed);
   std::vector<cv::Mat> previousViews;
   void remember(Patch &p, const Cloud &cloud, Vec point, double time);
   Vec localMotion(Patch &p, const Cloud &cloud, Vec point, double time);

@@ -4,7 +4,7 @@ Track independent virtual markers on moving 3D surfaces using a local C++20 CPU 
 
 **Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. V5 gives each marker its own local map, checks motion across cameras and estimates the probability of a measured 10 cm hit. A separate movement test places the hip, knees and feet directly on visible voxels in the first recorded pose. The articulated body solver remains a separate experiment.
 
-[Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
+[Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5.6 cooperative tracking](docs/volume-v56.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
 
 ## Build on Linux
 
@@ -71,6 +71,14 @@ Use `--list` to inspect work before running, `--cases` to select exact case name
 ## Independent virtual volume trackers
 
 Include [vvt/volume.hpp](core/include/vvt/volume.hpp) and call `VolumeMarkers::update(time, engine.snapshot())` after processing each camera set. Construct a new marker set for each sequence. Automatic patches and user-specified offsets move independently. V1 remains the default. V2 estimates positions and confirms recovery over three observations. V3 provides an experimental rotation estimate whose reliability depends on surface detail.
+
+[V5.6](docs/volume-v56.md) adds two experimental features. Each tracker checks new voxels against its own material history. Trackers can also exchange trusted positions and learn temporary distance ranges from motion. On 96 first-pose CMU movement tests both sets improved over V5. The three chair interactions exposed regressions at the hip and knees. V1 remains the default.
+
+```bash
+bash scripts/volume-v56.sh runs/volume-v56
+```
+
+Open `surface/review.html` for the 101 movement clips and `results/review.html` for the 228 standard trials. Both pages compare V1, V5 and V5.6 and link to frame-level corrections. `surface/trajectories.csv` separates the effects of new voxel checks and cooperation for each marker.
 
 For [V5](docs/volume-v5.md) use `VolumeMode::V5` and supply synchronized camera views to `update(time, snapshot, &rig, &frames)`. The first-frame movement test kept 71.14% of automatic patches and 77.23% of named picks within 10 cm. Recovery is still experimental. The optional neighbor test evaluates soft distance limits offline and leaves the independent tracker outputs intact.
 

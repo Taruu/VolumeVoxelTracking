@@ -35,9 +35,10 @@ void VolumeMarkers::remember(Patch &p, const Cloud &cloud, Vec point, double tim
       return;
     }
     Cell candidate{f, {}, .5, time, 1};
-    if (map.size() < capacity)
+    if (map.size() < capacity) {
       map.push_back(candidate);
-    else {
+      ++p.evidence.admitted;
+    } else {
       auto value = [&](const Cell &c) {
         return c.reliability / (1 + 5 * (time - c.last)) +
                (cv::norm(c.material.offset) < p.radius ? .15 : 0.);
@@ -45,8 +46,10 @@ void VolumeMarkers::remember(Patch &p, const Cloud &cloud, Vec point, double tim
       auto weakest = std::min_element(map.begin(), map.end(), [&](const auto &a, const auto &b) {
         return value(a) < value(b);
       });
-      if (value(*weakest) < value(candidate))
+      if (value(*weakest) < value(candidate)) {
         *weakest = candidate;
+        ++p.evidence.admitted;
+      }
     }
   };
   for (auto &feature : p.memory.working)
@@ -136,7 +139,7 @@ Vec VolumeMarkers::localMotion(Patch &p, const Cloud &cloud, Vec point, double t
 
 double VolumeMarkers::calibratedConfidence(const Patch &p, double raw) {
   // Logistic estimate of a measured 10 cm hit. Fit only on odd CMU subjects
-  // with sandbox.volume_confidence. This readout never feeds the motion loop.
+  // with sandbox.volume_confidence. Only stage six uses this readout to gate peer corrections.
   const auto &ev = p.evidence;
   double speed = cv::norm(p.history.back().velocity);
   double logit = -3.79436 + 2.92699 * raw + 4.67547 * ev.original + .59266 * ev.agreement +

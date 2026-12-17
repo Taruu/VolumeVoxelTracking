@@ -235,6 +235,51 @@ def score_case(task):
                     ):
                         raise ValueError(f"{name} unsafe memory at {i}")
                     stats.update(memory)
+                if "cooperation" in marker:
+                    interaction = marker["cooperation"]
+                    peers = interaction["neighbors"]
+                    vector = np.array(interaction["correction"])
+                    correction = 100 * float(np.linalg.norm(vector))
+                    if correction > 4.000001 or (
+                        correction > 0
+                        and (
+                            not peers
+                            or marker["state"] != "tracking"
+                            or marker["recovered"]
+                            or stats["template_updated"]
+                            or len(ids) < 4
+                            or marker["confidence"] >= 0.65
+                        )
+                    ):
+                        raise ValueError(f"{name} unsafe assistance on frame {i}")
+                    for peer in peers:
+                        sender = markers[peer - 1]
+                        if (
+                            not 1 <= peer <= len(markers)
+                            or peer == marker["id"]
+                            or sender["confidence"] < 0.8
+                            or sender["state"] not in ("discovered", "tracking")
+                            or sender["recovered"]
+                            or sender["memory"]["drift"]
+                            or sender["evidence"]["ambiguous"]
+                            or any(sender["cooperation"]["correction"])
+                        ):
+                            raise ValueError(f"{name} invalid sender on frame {i}")
+                    before = None
+                    if correction and target is not None:
+                        before = 100 * float(
+                            np.linalg.norm(np.array(marker["position"]) - vector - target)
+                        )
+                    stats.update(
+                        links=interaction["links"],
+                        helpers=len(peers),
+                        peer_ids=" ".join(map(str, peers)),
+                        correction_cm=correction,
+                        before_cm=before,
+                        provisional=interaction["provisional"],
+                        rejected_voxels=interaction["rejected"],
+                        admitted=interaction["admitted"],
+                    )
                 if match is not None:
                     identities[j] = match
                 entry = common | dict(group=group, role=role, **stats)

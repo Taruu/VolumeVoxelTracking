@@ -145,7 +145,7 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
                 text.append(
                     f"| {mode} | {row['phase']} | {float(row[SCORES[0]]):.2f}% | {float(row[SCORES[1]]):.2f}% |"
                 )
-    candidate = compared_modes(root)[-1] if "v4" in compared_modes(root) else "v2"
+    candidate = compared_modes(root)[-1] if "v3" not in compared_modes(root) else "v2"
     if ablation:
         control = read(ablation / "manifest.json")
         matched = read(root / "calibrated" / candidate / "manifest.json")
@@ -154,15 +154,17 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
             or control["recovery"]
             or any(control[k] != matched[k] for k in ("source_hash", "binary", "suite", "tracker"))
         ):
-            raise ValueError(f"Ablation does not match calibrated {candidate.upper()} inputs")
+            raise ValueError(
+                f"Ablation does not match calibrated {candidate.upper().replace('_6', '.6')} inputs"
+            )
         result = next(g for g in control["groups"] if g["group"] == "all")
         text.extend(
             [
                 "",
-                f"With expanded recovery and confirmation disabled, {candidate.upper()} measured {result[SCORES[0]]:.2f}% of patches and {result[SCORES[1]]:.2f}% of regions within 10 cm. The recovery control contributes accuracy only.",
+                f"With expanded recovery and confirmation disabled, {candidate.upper().replace('_6', '.6')} measured {result[SCORES[0]]:.2f}% of patches and {result[SCORES[1]]:.2f}% of regions within 10 cm. The recovery control contributes accuracy only.",
             ]
         )
-    if candidate in ("v4", "v5"):
+    if candidate in ("v4", "v5", "v5_6"):
         text.extend(
             [
                 "",
@@ -220,8 +222,8 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
             "",
             "[Full failure list](failures.csv) · [Trial selector](review.html) · [Matched stress pairs](controls.csv)",
             "",
-            f"{candidate.upper()} estimates position only. The comparison keeps the original marker selections."
-            if candidate in ("v4", "v5")
+            f"{candidate.upper().replace('_6', '.6')} estimates position only. The comparison keeps the original marker selections."
+            if candidate in ("v4", "v5", "v5_6")
             else "V3 rotation validity is an experimental estimate. The uniform cylinder has no observable axial reference. Its reported valid fraction is "
             + f"{cases['stress', 'v3', 'spin_uniform']['patch_rotation_valid_pct']:.2f}%.",
         ]
@@ -415,9 +417,13 @@ def reports(root, ablation=None, passes=3):
         ("failures", failures),
     ]:
         write_table(root / (label + ".csv"), stats)
-    if "v4" in compared_modes(root):
+    if "v3" not in compared_modes(root):
         recovery_report(root, groups, offsets)
         noise_profile(root)
+    if "v5_6" in compared_modes(root):
+        from .volume_cooperation import audit_links
+
+        audit_links(root, offsets)
     write_summary(root, groups, cases, trials, times, failures, ranked, machine, ablation)
     return meta, groups, times, chapters, cursor
 
@@ -426,7 +432,7 @@ def cards(groups, times, drift_rows):
     def quality(suite, group):
         for mode, g in groups[suite, group].items():
             yield [
-                suite.title() + "    /    " + mode.upper(),
+                suite.title() + "    /    " + mode.upper().replace("_6", ".6"),
                 *(f"{g[k]:.1f}%" for k in (*SCORES, "patch_last_pct", "body_last_pct")),
             ]
 
@@ -443,7 +449,7 @@ def cards(groups, times, drift_rows):
             right="4 CAMERAS    /    30 Hz",
         ),
     )
-    guarded = "v4" in groups["original", "all"]
+    guarded = "v3" not in groups["original", "all"]
     tracker = list(groups["original", "all"])[-1] if guarded else "v2"
     windows = {(r["group"], r["window"]): r for r in drift_rows if r["tracker"] == tracker}
 
@@ -460,7 +466,7 @@ def cards(groups, times, drift_rows):
     yield (
         "Drift",
         table(
-            tracker.upper() + "    /    96 CALIBRATED CMU WINDOWS",
+            tracker.upper().replace("_6", ".6") + "    /    96 CALIBRATED CMU WINDOWS",
             "When does accuracy drop?",
             "Each row samples one frame per recording. Each set has 480 markers. Outside counts measured errors over 10 cm.",
             ("CHECKPOINT", "PATCHES", "REGIONS", "OUTSIDE    A", "OUTSIDE    B"),
@@ -486,7 +492,9 @@ def cards(groups, times, drift_rows):
                 wrong = group[k + "_false_recoveries"]
                 records.append(
                     (
-                        mode.upper() + "    /    " + ("Patches" if k == "patch" else "Regions"),
+                        mode.upper().replace("_6", ".6")
+                        + "    /    "
+                        + ("Patches" if k == "patch" else "Regions"),
                         str(events - wrong),
                         str(wrong),
                         f"{group[k + '_lost_pct']:.1f}%",
@@ -511,7 +519,7 @@ def cards(groups, times, drift_rows):
         "The stress set includes six long CMU windows. Rigid objects contribute only to the patch columns.",
         header,
         list(quality("stress", "all")),
-        f"{tracker.upper()} estimates position only. The uniform cylinder tests material drift when axial spin is ambiguous."
+        f"{tracker.upper().replace('_6', '.6')} estimates position only. The uniform cylinder tests material drift when axial spin is ambiguous."
         if guarded
         else "Rotation is experimental. Uniform cylinders have no observable spin reference.",
         right="4 CAMERAS    /    30 Hz",
@@ -520,7 +528,7 @@ def cards(groups, times, drift_rows):
     for j, r in enumerate(ranking(groups)):
         title(
             stress,
-            f"{j + 1}     {r['tracker'].upper()}      {r['score']:.2f}%",
+            f"{j + 1}     {r['tracker'].upper().replace('_6', '.6')}      {r['score']:.2f}%",
             48 + 590 * j,
             766,
             38,
@@ -531,7 +539,7 @@ def cards(groups, times, drift_rows):
 
     def performance(row):
         return [
-            row["suite"].title() + "    /    " + row["tracker"].upper(),
+            row["suite"].title() + "    /    " + row["tracker"].upper().replace("_6", ".6"),
             *(f"{row[k + '_p95_ms']:.2f} ms" for k in STAGES),
             str(row["worst_late"]),
         ]
@@ -572,7 +580,7 @@ def cards(groups, times, drift_rows):
         worst = max(t["total_max_ms"] for t in selected)
         title(
             load,
-            f"{mode.upper()}     {cpu:.1f}%    /    {worst:.2f} ms",
+            f"{mode.upper().replace('_6', '.6')}     {cpu:.1f}%    /    {worst:.2f} ms",
             48 + 602 * j,
             766,
             31,

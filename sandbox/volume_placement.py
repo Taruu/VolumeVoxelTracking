@@ -15,7 +15,7 @@ from .sphere_bench import LOWER, reference
 from .sphere_cases import CACHE
 from .volume_bench import settings
 from .volume_inputs import START, names
-from .volume_matrix import replay, GUARDED, STAGES, MEMORY
+from .volume_matrix import replay, GUARDED, STAGES, MEMORY, LINK_TEST, compared_modes
 from .volume_score import evaluate
 from .voxel_body import exact_frames
 from .voxel_scenes import INTERACTIONS
@@ -98,13 +98,11 @@ def check(root, baseline=None):
     if set(audit) != {(name, role) for name in names("calibrated") for role in LOWER}:
         raise ValueError("Incomplete surface pick audit")
     placements = []
-    modes = (
-        STAGES
-        if (root / "placed/v5_1/manifest.json").exists()
-        else MEMORY
-        if (root / "placed/v5/manifest.json").exists()
-        else GUARDED
-    )
+    modes = compared_modes(root)
+    if (root / "placed/v5_1/manifest.json").exists():
+        modes = STAGES
+    if (root / "placed/v5_local/manifest.json").exists():
+        modes = LINK_TEST
     for mode in modes:
         run = root / "placed" / mode
         m = read(run / "manifest.json")
@@ -118,8 +116,8 @@ def check(root, baseline=None):
             cfg = read(run.parent / m["trials"][name]["config"])["volume_markers"]
             with (run / name / "predictions.jsonl").open() as stream:
                 markers = json.loads(next(islice(stream, START, None)))["volume_markers"][5:]
-            if baseline and mode in MEMORY + GUARDED:
-                # The only change between the two runs should be in the named set.
+            if baseline and mode in (*MEMORY, *GUARDED, "v5_6"):
+                # Cross-set links can change automatic trajectories after placement.
                 with (
                     (run / name / "predictions.jsonl").open() as placed,
                     (baseline / "original" / mode / name / "predictions.jsonl").open() as original,
@@ -127,6 +125,7 @@ def check(root, baseline=None):
                     for i, (a, b) in enumerate(zip(placed, original, strict=True)):
                         if (
                             i >= START
+                            and (mode != "v5_6" or i == START)
                             and json.loads(a)["volume_markers"][:5]
                             != json.loads(b)["volume_markers"][:5]
                         ):
@@ -166,16 +165,16 @@ if __name__ == "__main__":
     parser.add_argument(
         "--baseline", type=Path, help="Verify automatic patches against the standard matrix"
     )
-    parser.add_argument("--candidate", choices=("v4", "v5", "stages"), default="v4")
+    parser.add_argument("--candidate", choices=("v4", "v5", "stages", "v5_6"), default="v4")
     args = parser.parse_args()
-    modes = {"v4": GUARDED, "v5": MEMORY, "stages": STAGES}[args.candidate]
+    modes = {"v4": GUARDED, "v5": MEMORY, "stages": STAGES, "v5_6": LINK_TEST}[args.candidate]
     if args.stage in ("replay", "all"):
         replay(
             args.source,
             args.out / "placed",
             args.binary,
             "original",
-            {"v4": "compare", "v5": "memory", "stages": "stages"}[args.candidate],
+            {"v4": "compare", "v5": "memory", "stages": "stages", "v5_6": "links"}[args.candidate],
             placements=initial_selections(args.source, args.out),
         )
     if args.stage in ("score", "all"):

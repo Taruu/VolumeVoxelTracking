@@ -119,7 +119,11 @@ int main(int argc, char **argv) try {
     for (auto &s : vol.at("regions"))
       regions.push_back({placed ? Vec{} : vec(s.at("offset")), s.at("radius")});
     std::string mode = vol.value("mode", "v1");
-    if (mode == "memory" || mode == "stages") {
+    if (mode == "cooperative" || mode == "links") {
+      versions = {"v1", "v5", "v5_6"};
+      if (mode == "links")
+        versions.push_back("v5_local");
+    } else if (mode == "memory" || mode == "stages") {
       versions = {"v1", "v4", "v5"};
       if (mode == "stages")
         versions.insert(versions.end(), {"v5_1", "v5_2", "v5_3", "v5_4"});
@@ -141,7 +145,7 @@ int main(int argc, char **argv) try {
       else if (version == "v4" || version == "v4_raw")
         algorithm = VolumeMode::V4;
       else if (version == "v5" || version == "v5_1" || version == "v5_2" || version == "v5_3" ||
-               version == "v5_4")
+               version == "v5_4" || version == "v5_6" || version == "v5_local")
         algorithm = VolumeMode::V5;
       else
         throw std::invalid_argument("Unknown volume mode");
@@ -149,6 +153,10 @@ int main(int argc, char **argv) try {
                             version != "v4_raw" && vol.value("recovery", true)};
       if (algorithm == VolumeMode::V5)
         options.stage = version.size() == 4 ? version.back() - '0' : 5;
+      if (version == "v5_local") {
+        options.stage = 6;
+        options.cooperation = false;
+      }
       if (placed)
         for (auto &s : vol.at("regions")) {
           auto &id = s.at("voxel_id");
@@ -314,6 +322,11 @@ int main(int argc, char **argv) try {
                 {"views", ev.views},           {"raw_confidence", ev.rawConfidence},
                 {"extent", ev.extent},         {"estimated_speed", cv::norm(v.velocity)},
                 {"elapsed", ev.elapsed}};
+            if (versions[j] == "v5_6" || versions[j] == "v5_local")
+              marker["cooperation"] = {
+                  {"links", ev.links},         {"provisional", ev.provisional},
+                  {"rejected", ev.rejected},   {"admitted", ev.admitted},
+                  {"neighbors", ev.neighbors}, {"correction", array(ev.correction)}};
           }
         }
         entry["volume_markers"].push_back(std::move(marker));

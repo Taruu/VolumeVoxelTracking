@@ -60,11 +60,13 @@ def layout(number, suite, case, label, modes):
     cv.line(img, (32, 120), (1888, 120), LINE, 2)
     title(img, "VIRTUAL CAMERAS", 31, 145, 21, BLUE, True)
     title(img, "2 PAIRS", 432, 146, 19, GRAY, True, True)
-    guarded = "v4" in modes
+    guarded = "v3" not in modes
     last = "V4    /    Adaptive context" if guarded else "V3    /    Rigid fit"
     middle = "V2    /    Template"
     if "v5" in modes:
         middle, last = "V4    /    Adaptive context", "V5    /    Local memory"
+    if "v5_6" in modes:
+        middle, last = "V5    /    Local memory", "V5.6    /    Cooperative"
     for k, (x, label) in enumerate(zip(XS, ("V1    /    Centroid", middle, last), strict=True)):
         title(img, label, x, 140, 26, STYLE[k], True)
         cv.line(img, (x, 184), (x + W, 184), STYLE[k], 3)
@@ -85,7 +87,7 @@ def layout(number, suite, case, label, modes):
     title(img, "FRESH VOXELS", 32, 521, 18, GRAY, True)
     title(img, "COVERAGE", 432, 521, 18, GRAY, True, True)
     title(img, "PROCESSING", 31, 618, 19, BLUE, True)
-    for j, key in enumerate(m.upper() for m in modes):
+    for j, key in enumerate(m.upper().replace("_6", ".6") for m in modes):
         title(img, key, 246 + j * 92, 618, 19, STYLE[j], True, True)
     for j, label in enumerate(("Markers  ms", "Engine  ms", "Total  ms", "CPU  % core")):
         title(img, label, 31, 661 + j * 46, 21)
@@ -112,6 +114,32 @@ def panel(img, x, board, project, row, data, case, history=None):
     cloud[:] = board
     markers = row["volume_markers"]
     dots = []
+    assisted = set()
+    if "cooperation" in markers[0]:
+        details = [m["cooperation"] for m in markers]
+        for j, (marker, entry) in enumerate(zip(markers, details, strict=True)):
+            if not any(entry["correction"]):
+                continue
+            assisted.add(j)
+            dest = project(marker["position"])
+            for sender in entry["neighbors"]:
+                source = project(markers[sender - 1]["position"])
+                cv.line(cloud, source, dest, INK, 4, AA)
+                cv.line(cloud, source, dest, GOLD, 2, AA)
+        links = sum(d["links"] for d in details) // 2
+        added = sum(d["admitted"] for d in details)
+        value(
+            img,
+            x,
+            918,
+            f"Links   {links}      Assists   {len(assisted)}      New cells   {added}",
+            17,
+            GOLD if assisted else BLUE,
+        )
+        if assisted:
+            cloud[6:37, 225 : W - 5] = INK
+            peak = max(np.linalg.norm(d["correction"]) for d in details) * 100
+            value(cloud, W - 12, 7, f"Correction   {peak:.1f} cm", 18, GOLD, True)
     for j, m in enumerate(markers):
         err = data["errors"][j]
         state = m["state"]
@@ -138,7 +166,7 @@ def panel(img, x, board, project, row, data, case, history=None):
         if state != "lost":
             dots.append((pt, color, j, m["recovered"]))
     for pt, color, j, recovered in dots:
-        border = RECOVER if recovered else INK
+        border = RECOVER if recovered else GOLD if j in assisted else INK
         if j < 5:
             cv.circle(cloud, pt, 12, border, -1, AA)
             cv.circle(cloud, pt, 10, color, -1, AA)
@@ -195,8 +223,8 @@ def panel(img, x, board, project, row, data, case, history=None):
                 span = 1 + hit
                 cloud[y + 7 - span : y + 7, W - 8 - 11 * j - 9 : W - 8 - 11 * j] = col
         value(cloud, 4, H - 34, "Hits   ·   1 s", 16, GRAY)
-        if x == XS[-1]:
-            if "memory" in markers[0]:
+        if x == XS[-1] or "memory" in markers[0]:
+            if "memory" in markers[0] and "cooperation" not in markers[0]:
                 memory = [m["memory"] for m in markers]
                 cells = round(np.mean([m["cells"] for m in memory]))
                 supported = sum(m["views"] >= 2 for m in memory)
@@ -269,7 +297,7 @@ def frames(root, suite, index, number):
         return np.rint(camera[1](p) * [W / 724, H / 668]).astype(np.int32)
 
     base = layout(number, suite, cases[0], record["title"], modes)
-    histories = [dict(wrong=0, total=0) if "v4" in modes else None for _ in modes]
+    histories = [dict(wrong=0, total=0) if "v3" not in modes else None for _ in modes]
     streams = []
     try:
         for j in range(4):

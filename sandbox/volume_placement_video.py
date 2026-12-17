@@ -41,7 +41,7 @@ def cards(groups, placed):
     def score(mode):
         g = groups[mode]
         return [
-            mode.upper(),
+            mode.upper().replace("_6", ".6"),
             *(
                 f"{g[k]:.1f}%"
                 for k in (
@@ -72,7 +72,7 @@ def cards(groups, placed):
             wrong = g[group + "_false_recoveries"]
             records.append(
                 [
-                    mode.upper() + "    /    " + label,
+                    mode.upper().replace("_6", ".6") + "    /    " + label,
                     str(g[group + "_recovered"] - wrong),
                     str(wrong),
                     f"{g[group + '_lost_pct']:.1f}%",
@@ -116,14 +116,14 @@ def report(root, summary, visible):
             count = f"{initial}/505" if group == "body" else "—"
             events = f"{g['false_recoveries']} / {g['recovered']}" if g["recovered"] else "—"
             text.append(
-                f"| {mode.upper()} | {count} | {label} | {g['samples']} | {g['within5_pct']:.2f}% | {g['within10_pct']:.2f}% | "
+                f"| {mode.upper().replace('_6', '.6')} | {count} | {label} | {g['samples']} | {g['within5_pct']:.2f}% | {g['within10_pct']:.2f}% | "
                 f"{g['last_pct']:.2f}% | {g['drift_p95_cm']:.2f} cm | {events} |"
             )
     text.extend(
         [
             "",
             "Drift uses measured samples only. V1 emits no explicit recovery events. "
-            "Timing in the video is from a single replay. Use the separate 228-trial matrix for repeated timing.",
+            "Timing in the video is from a single replay. The separate 228-trial matrix reports timing by suite.",
             "",
             "See [initial measurements](placements.csv), [unresolved failures and returns](episodes.csv), "
             "[ranked misses](failures.csv) and [interactive review](review.html).",
@@ -166,6 +166,10 @@ def movie(root, jobs):
     summary = {k: next(g for g in m["groups"] if g["group"] == "all") for k, m in meta.items()}
     offsets = {("placed", c["trial"]): round(c["start_s"] * FPS) for c in base["chapters"]}
     recovery_report(root, {("placed", "all"): summary}, offsets, ("placed",))
+    if "v5_6" in compared_modes(root):
+        from .volume_cooperation import audit_links
+
+        audit_links(root, offsets)
     write_table(
         root / "comparison.csv",
         [dict(tracker=k, **g) for k, m in meta.items() for g in m["groups"]],

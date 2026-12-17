@@ -26,8 +26,8 @@ VolumeMarkers::VolumeMarkers(size_t count, std::vector<Selection> regions, Marke
     : options(config), selections(std::move(regions)), automatic(count),
       calibration(config.standingFrames ? CalibrationState::Collecting
                                         : CalibrationState::Disabled) {
-  if (config.stage < 1 || config.stage > 5)
-    throw std::invalid_argument("V5 stage must be 1 through 5");
+  if (config.stage < 1 || config.stage > 6)
+    throw std::invalid_argument("V5 stage must be 1 through 6");
   if (!config.regionVoxels.empty() &&
       (config.standingFrames || config.regionVoxels.size() != selections.size()))
     throw std::invalid_argument("Require one voxel pick per region without standing calibration");
@@ -39,6 +39,10 @@ VolumeMarkers::VolumeMarkers(size_t count, std::vector<Selection> regions, Marke
     if (!std::isfinite(cv::norm(s.center)) || !std::isfinite(s.radius) || s.radius <= 0)
       throw std::invalid_argument("Invalid volume selection");
   markers.resize(count + selections.size());
+  if (config.mode == VolumeMode::V5 && config.stage == 6 && config.cooperation) {
+    links.resize(markers.size() * (markers.size() - 1) / 2);
+    assistedUntil.resize(markers.size(), -INFINITY);
+  }
   for (size_t i = 0; i < markers.size(); ++i) {
     markers[i].id = i + 1;
     markers[i].state = State::Lost;
@@ -127,6 +131,7 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
                                                          const CameraRig *rig,
                                                          const FrameSet *frames) {
   const bool memory = options.mode == VolumeMode::V5;
+  const bool admission = memory && options.stage == 6;
   const bool cameras = memory && options.stage >= 4 && rig && frames;
   if (cameras && (frames->time != time || frames->frames.size() != rig->cameras.size()))
     throw std::invalid_argument("Mismatched marker views");
@@ -137,7 +142,8 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
         throw std::invalid_argument("Invalid marker image");
   if (!std::isfinite(time) || time <= previous)
     throw std::invalid_argument("Unordered volume marker frames");
-  double dt = std::min(.15, time - previous);
+  double elapsed = time - previous;
+  double dt = std::min(.15, elapsed);
   previous = time;
   Cloud cloud;
   std::unordered_map<uint64_t, const VoxelSnapshot *> byID;
@@ -292,6 +298,10 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
       }
       if (enhanced && !newSeed && patch.seed.difference(v->appearance) > .46)
         continue;
+      if (admission && !newSeed && !placing && !compatible(patch, *v, point)) {
+        ++patch.evidence.rejected;
+        continue;
+      }
       support.push_back(v);
       patch.samples.emplace_back(v->id, v->position);
       if (v->appearance.valid) {
@@ -328,13 +338,38 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
         auto &mem = patch.memory;
         mem.working = capture(support, point);
         if (newSeed) {
+          if (admission) {
+            patch.seed = m.appearance;
+            confirmed(patch, cloud, point);
+          }
           remember(patch, cloud, point, time);
         } else {
           const bool safe = !placing && !patch.recovered && !patch.evidence.ambiguous &&
                             !patch.evidence.drift && score >= .57 && patch.evidence.original >= .45;
           mem.consistent = safe ? mem.consistent + 1 : 0;
-          if (mem.consistent >= 3) {
-            remember(patch, cloud, point, time);
+          Cloud verified, core;
+          if (admission) {
+            if (patch.recovered || elapsed > .10 || patch.evidence.ambiguous)
+              mem.observed.clear();
+            verified = confirmed(patch, cloud, point);
+            for (auto v : support)
+              if (std::find(verified.begin(), verified.end(), v) != verified.end())
+                core.push_back(v);
+            patch.evidence.provisional = int(support.size() - core.size());
+          }
+          if (mem.consistent >= 3 && (!admission || core.size() >= minPoints)) {
+            if (admission) {
+              mem.working = capture(core, point);
+              remember(patch, verified, point, time);
+              rgb = {};
+              painted = 0;
+              for (auto v : core)
+                if (v->appearance.valid) {
+                  rgb += Vec(v->appearance.rgb);
+                  ++painted;
+                }
+            } else
+              remember(patch, cloud, point, time);
             patch.recent = mem.working;
             patch.evidence.updated = true;
             mem.consistent = 0;
@@ -382,7 +417,7 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
         patch.history.push_back({point, m.velocity, m.confidence});
         if (patch.history.size() > 8)
           patch.history.pop_front();
-        if (memory && options.stage == 5 && !newSeed && !placing)
+        if (memory && options.stage >= 5 && !newSeed && !placing)
           m.confidence = calibratedConfidence(patch, m.confidence);
         patch.interrupted = false;
         patch.confirm = 0;
@@ -391,6 +426,7 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
     } else {
       patch.samples.clear();
       patch.memory.consistent = 0;
+      patch.memory.observed.clear();
       patch.interrupted = true;
       m.rotation = priorRotation;
       m.rotationValid = false;
@@ -402,6 +438,8 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
       m.confidence = 0;
     }
   }
+  if (!links.empty() && !standing)
+    cooperate(cloud, time, elapsed);
   if (cameras) {
     previousViews.resize(frames->frames.size());
     for (size_t j = 0; j < previousViews.size(); ++j)

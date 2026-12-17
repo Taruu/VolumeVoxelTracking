@@ -761,7 +761,7 @@ TEST(VolumeMarkers, PrivateMapsStayBoundedAndIndependent) {
       EXPECT_GE(t.evidence(i).cells, 16);
     }
   }
-  EXPECT_THROW(VolumeMarkers(1, {}, {VolumeMode::V5, 0, true, {}, 6}), std::invalid_argument);
+  EXPECT_THROW(VolumeMarkers(1, {}, {VolumeMode::V5, 0, true, {}, 7}), std::invalid_argument);
 }
 
 TEST(VolumeMarkers, CamerasRequireAlignedTexturedPairsAndOwnPreviousPixels) {
@@ -799,4 +799,114 @@ TEST(VolumeMarkers, CamerasRequireAlignedTexturedPairsAndOwnPreviousPixels) {
   uniform.time = .165;
   full.update(.165, cloud, &rig, &uniform);
   EXPECT_EQ(full.evidence(0).views, 0);
+}
+
+namespace {
+auto pairCloud(double distance = .4, int count = 12, int color = 0) {
+  auto cloud = patchCloud();
+  for (auto v : patchCloud()) {
+    if (v.id > count)
+      break;
+    v.id += 100;
+    v.position[0] += distance;
+    v.appearance.rgb[1] += color;
+    cloud.push_back(v);
+  }
+  return cloud;
+}
+} // namespace
+
+TEST(VolumeMarkers, CooperativeLinksRequireConsistentPairsAndExpire) {
+  VolumeMarkers t(0, {{{}, .09}, {{}, .09}}, {VolumeMode::V5, 0, true, {1, 101}, 6});
+  for (int j = 0; j < 7; ++j) {
+    t.update(j / 30., pairCloud());
+    EXPECT_EQ(t.evidence(0).links, j >= 3);
+    EXPECT_EQ(t.evidence(1).links, j >= 3);
+    EXPECT_TRUE(t.evidence(0).neighbors.empty());
+  }
+  for (int j = 7; j < 17; ++j) {
+    auto m = t.update(j / 30., patchCloud());
+    EXPECT_EQ(m[1].state, j <= 12 ? State::Predicted : State::Lost);
+    EXPECT_EQ(cv::norm(t.evidence(1).correction), 0);
+    EXPECT_TRUE(t.evidence(1).neighbors.empty());
+    EXPECT_FALSE(t.evidence(1).updated);
+  }
+  t.update(1.2, pairCloud());
+  EXPECT_EQ(t.evidence(0).links, 0);
+}
+
+TEST(VolumeMarkers, CooperativeCorrectionNeedsLocalSupportAndIsIndependentOfOrder) {
+  VolumeMarkers a(0, {{{}, .09}, {{}, .09}}, {VolumeMode::V5, 0, true, {1, 101}, 6});
+  VolumeMarkers b(0, {{{}, .09}, {{}, .09}}, {VolumeMode::V5, 0, true, {101, 1}, 6});
+  VolumeMarkers local(0, {{{}, .09}, {{}, .09}}, {VolumeMode::V5, 0, true, {1, 101}, 6, false});
+  for (auto t : {&a, &b, &local}) {
+    for (int j = 0; j < 7; ++j)
+      t->update(j / 30., pairCloud());
+  }
+  auto sparse = pairCloud(.48, 6, 50);
+  auto x = a.update(7 / 30., sparse);
+  auto y = b.update(7 / 30., sparse);
+  auto z = local.update(7 / 30., sparse);
+  auto ev = a.evidence(1);
+  ASSERT_EQ(ev.neighbors.size(), 1u);
+  EXPECT_EQ(ev.neighbors.front(), 1u);
+  EXPECT_EQ(local.evidence(1).links, 0);
+  EXPECT_LT(ev.correction[0], -.01);
+  EXPECT_LE(cv::norm(ev.correction), .04);
+  EXPECT_FALSE(ev.updated);
+  EXPECT_EQ(x[0].position, z[0].position);
+  EXPECT_EQ(x[1].position, z[1].position + ev.correction);
+  EXPECT_EQ(x[1].confidence, z[1].confidence);
+  EXPECT_EQ(x[1].position, y[0].position);
+  EXPECT_GE(x[1].voxelIDs.size(), 4u);
+}
+
+TEST(VolumeMarkers, CooperativeNewMaterialMustRepeatBeforeLearning) {
+  VolumeMarkers t(0, {{{}, .09}}, {VolumeMode::V5, 0, true, {1}, 6});
+  auto points = patchCloud();
+  for (auto &v : points)
+    v.appearance = points[0].appearance;
+  for (int j = 0; j < 3; ++j)
+    t.update(j / 30., points);
+  auto extra = points.front();
+  extra.id = 99;
+  extra.position[1] += .08;
+  points.push_back(extra);
+  auto m = t.update(.10, points)[0];
+  EXPECT_EQ(m.voxelIDs.size(), 13u);
+  EXPECT_EQ(t.evidence(0).provisional, 1);
+  EXPECT_TRUE(t.evidence(0).updated);
+  EXPECT_EQ(t.evidence(0).admitted, 0);
+  for (int j = 4; j <= 6; ++j)
+    t.update(j / 30., points);
+  EXPECT_EQ(t.evidence(0).admitted, 1);
+  EXPECT_EQ(t.evidence(0).provisional, 0);
+  for (auto &v : points)
+    v.id += 200;
+  m = t.update(7 / 30., points)[0];
+  EXPECT_EQ(m.state, State::Tracking);
+  EXPECT_EQ(m.voxelIDs.size(), 13u);
+  EXPECT_EQ(t.evidence(0).provisional, 0);
+  EXPECT_EQ(t.evidence(0).admitted, 0);
+
+  auto intruder = points.front();
+  intruder.id = 800;
+  intruder.appearance.rgb[1] += 75;
+  points.push_back(intruder);
+  m = t.update(8 / 30., points)[0];
+  EXPECT_EQ(t.evidence(0).rejected, 1);
+  EXPECT_EQ(m.voxelIDs.size(), 13u);
+}
+
+TEST(VolumeMarkers, CooperativeLinksReleaseSeparatingObjects) {
+  VolumeMarkers t(0, {{{}, .09}, {{}, .09}}, {VolumeMode::V5, 0, true, {1, 101}, 6});
+  for (int j = 0; j < 7; ++j)
+    t.update(j / 30., pairCloud());
+  ASSERT_EQ(t.evidence(0).links, 1);
+  for (int j = 1; j <= 20; ++j) {
+    auto m = t.update((6 + j) / 30., pairCloud(.4 + .02 * j));
+    EXPECT_EQ(cv::norm(t.evidence(1).correction), 0);
+    EXPECT_EQ(m[1].state, State::Tracking);
+  }
+  EXPECT_EQ(t.evidence(0).links, 0);
 }
