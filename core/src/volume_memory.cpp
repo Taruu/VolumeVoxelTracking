@@ -62,7 +62,9 @@ void VolumeMarkers::remember(Patch &p, const Cloud &cloud, Vec point, double tim
   // Sample the shell as well as the core. Thin dense surfaces spatially.
   for (auto v : cloud) {
     Vec d = v->position - point;
-    double radius = p.radius + .105;
+    // Seed the context conservatively. Subsequent observations must pass
+    // the independent feature check in verify before reaching this point.
+    double radius = p.radius + (seventh() && p.original.empty() ? .035 : .105);
     if (d.dot(d) > radius * radius || p.seed.difference(v->appearance) > .28)
       continue;
     if (std::any_of(map.begin(), map.end(), [&](const Cell &c) {

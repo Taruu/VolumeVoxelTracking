@@ -56,14 +56,58 @@ VolumeMarkers::Cloud VolumeMarkers::verify(Patch &p, const Cloud &cloud, Vec poi
                b.color.difference(f.color) < .18;
       });
     };
-    if (agrees(mem.observed) && agrees(mem.earlier) && compatible(p, *v, point))
-      verified.push_back(v);
+    if (agrees(mem.observed) && agrees(mem.earlier) && compatible(p, *v, point)) {
+      // Provisional observations can locate a target, but they must not
+      // bootstrap one another into the trusted map. Check a fixed view.
+      auto anchored = [&](const Template &view) {
+        return std::any_of(view.begin(), view.end(), [&](const Feature &b) {
+          auto d = b.offset - f.offset;
+          return d.dot(d) < .045 * .045 && b.color.difference(f.color) < .10;
+        });
+      };
+      if (!seventh() || anchored(p.original) ||
+          (cv::norm(f.offset) <= p.radius &&
+           std::any_of(mem.references.begin(), mem.references.end(), anchored)))
+        verified.push_back(v);
+      else
+        ++p.evidence.referenceRejected;
+    }
     next.push_back(f);
   }
   mem.earlier = std::move(mem.observed);
   mem.observed = std::move(next);
   p.evidence.candidates = int(candidates.size());
   return verified;
+}
+
+// Regularized logistic fits from sandbox.volume_alarm. No label or
+// reference trajectory is available to this decision during replay.
+double VolumeMarkers::alarm(const Patch &p, bool region, double score) {
+  constexpr std::array<double, 12> named = {0.721233,  1.400106,  -0.298513, -1.074900,
+                                            -4.372325, -0.196769, -1.947033, 2.649313,
+                                            2.147718,  -2.409818, -0.823059, 0.597659};
+  constexpr std::array<double, 12> automaticFit = {0.113146,  -0.012240, 0.030503,  -1.114612,
+                                                   -1.397198, 0.608694,  -1.576863, 1.884826,
+                                                   0.335451,  -2.794712, 2.916030,  0.741057};
+  const auto &ev = p.evidence;
+  const auto &w = region ? named : automaticFit;
+  const double n = double(p.samples.size());
+  std::array<double, 12> x = {1.,
+                              ev.original,
+                              ev.agreement,
+                              ev.views / 4.,
+                              p.extent < .4 ? 1. : 0.,
+                              std::min(2., ev.elapsed),
+                              score * std::min(1., n / 12.),
+                              ev.trend,
+                              std::min(1., 10 * ev.uncertainty),
+                              ev.groups / 8.,
+                              std::min(1., n / 48.),
+                              std::min(1., cv::norm(ev.centroidMotion) / .12)};
+  double logit = 0;
+  for (size_t j = 0; j < w.size(); ++j)
+    logit += w[j] * x[j];
+  return 1. / (1. + std::exp(-logit));
 }
 
 bool VolumeMarkers::protect(Patch &p, VirtualTracker &m, Vec point, double score, double time) {
@@ -84,9 +128,17 @@ bool VolumeMarkers::protect(Patch &p, VirtualTracker &m, Vec point, double score
   mem.suspicion = std::clamp(mem.suspicion * .87 + risk, 0., 1.);
   ev.trend = mem.suspicion;
   ev.drift = ev.drift || mem.suspicion > .31 || ev.identity < .53;
+  if (seventh()) {
+    // Distinguish a poor individual match from sustained identity loss.
+    // Freezing a weak match does not require reporting a drift alarm.
+    ev.driftRisk = alarm(p, m.id > automatic, score);
+    ev.drift = ev.driftRisk >= (m.id > automatic ? .25 : .27) || ev.original < .25 ||
+               (ev.ambiguous && ev.identity < .50);
+  }
   if (p.recovered)
     mem.quarantine = 5;
-  if ((p.interrupted || mem.suspicion > .75) && !mem.backup.cells.empty()) {
+  if ((p.interrupted || (mem.suspicion > .75 && (!seventh() || ev.drift))) &&
+      !mem.backup.cells.empty()) {
     mem.cells = std::move(mem.backup.cells);
     p.recent = std::move(mem.backup.recent);
     m.appearance = mem.backup.color;
@@ -94,8 +146,11 @@ bool VolumeMarkers::protect(Patch &p, VirtualTracker &m, Vec point, double score
     ev.cells = int(mem.cells.size());
     mem.quarantine = 5;
   }
+  const bool stable = seventh() && ev.driftRisk < .12 && ev.views >= 2 && local &&
+                      ev.original >= (p.extent < .4 ? .52 : .59) && ev.identity >= .60 &&
+                      score >= .57;
   const bool good = corroborated && !p.recovered && !ev.ambiguous && !ev.drift &&
-                    ev.original >= .62 && ev.identity >= .63 && score >= .6;
+                    (stable || (ev.original >= .62 && ev.identity >= .63 && score >= .6));
   ev.materialState = good && !mem.quarantine ? MaterialState::Trusted : MaterialState::Uncertain;
   if (good && mem.quarantine)
     --mem.quarantine;

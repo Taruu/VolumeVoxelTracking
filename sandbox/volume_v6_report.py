@@ -11,14 +11,15 @@ from .volume_conditions import conditions
 from .volume_confidence import calibration_subject, errors, fit, features
 from .volume_compare import rows, timing, SCORES
 from .volume_inputs import START, FPS, CONTROLS, STAND
-from .volume_matrix import MATERIAL, SUITES
+from .volume_matrix import SUITES, compared_modes
 
 
 def recalculate(root):
+    modes = compared_modes(root)
     # Fit on odd-numbered CMU subjects only, evaluate on disjoint subjects.
     # This experiment never feeds labels back into a replay.
     calibration = []
-    for mode in ("v5_6", "v6"):
+    for mode in modes[1:]:
         data = [r for r in rows(root / "placed" / mode / "samples.csv") if r["state"] == "tracking"]
         fields = "raw_confidence original_fit agreement views drift ambiguous estimated_speed extent elapsed".split()
 
@@ -34,7 +35,7 @@ def recalculate(root):
         y = np.array([r["hit"] == "True" for r in data], dtype=float)
         train = np.array([calibration_subject(r["name"]) for r in data])
         coeff = fit(x[train], y[train])
-        if mode == "v6":
+        if mode == modes[-1]:
             write_table(
                 root / "confidence_fit.csv",
                 [
@@ -91,6 +92,8 @@ def peer_effects(stream, base, suite, mode, offsets):
 
 
 def audit(root, suites, output=None):
+    modes = compared_modes(root)
+    candidate = modes[-1]
     material = []
     events = []
     assists = []
@@ -100,7 +103,7 @@ def audit(root, suites, output=None):
     offset = 0
     for suite in suites:
         directory = root / suite
-        meta = read(directory / "v6/manifest.json")
+        meta = read(directory / candidate / "manifest.json")
         offsets = {}
         for case in meta["cases"]:
             if case["name"] in CONTROLS:
@@ -111,7 +114,7 @@ def audit(root, suites, output=None):
         events_open = {}
         stages = ("registration_ms", "recovery_ms", "cooperation_ms")
         work = defaultdict(Counter)
-        for r in rows(directory / "v6/samples.csv"):
+        for r in rows(directory / candidate / "samples.csv"):
             if r["phase"] != "action" or r["name"] in CONTROLS:
                 continue
             frame = work[r["name"], r["frame"]]
@@ -171,7 +174,7 @@ def audit(root, suites, output=None):
                         detected=r["frame"], delay_s=(int(r["frame"]) - int(ev["start"])) / FPS
                     )
         stage_times = defaultdict(list)
-        for r in rows(directory / "v6/frames.csv"):
+        for r in rows(directory / candidate / "frames.csv"):
             if r["phase"] != "action" or r["name"] in CONTROLS:
                 continue
             for field in (
@@ -219,10 +222,10 @@ def audit(root, suites, output=None):
                     recall_pct=100 * g["detected"] / g["wrong"] if g["wrong"] else None,
                 )
             )
-        for mode in ("v5_6", "v6"):
+        for mode in modes[1:]:
             for r in rows(directory / mode / "confidence.csv"):
                 calibration.append(dict(suite=suite, tracker=mode, **r))
-        for mode in MATERIAL:
+        for mode in modes:
             for case in read(directory / mode / "manifest.json")["cases"]:
                 if case["name"] in CONTROLS:
                     continue
@@ -243,7 +246,7 @@ def audit(root, suites, output=None):
 def standing_quality(root):
     # Evaluate an initialization rule using only live support and overlap.
     # Keep private purity and positional success separate from the decision.
-    directory = root / "calibrated/v6"
+    directory = root / "calibrated" / compared_modes(root)[-1]
     states = {r["name"]: r["calibration"] for r in rows(directory / "cases.csv")}
     support = defaultdict(Counter)
     for r in rows(directory / "samples.csv"):
@@ -274,6 +277,8 @@ def standing_quality(root):
 
 
 def gate(root, passes):
+    modes = compared_modes(root / "results")
+    _, baseline, candidate = modes
     suites = (*SUITES, "placed", "diagnostic")
     times = []
     matrix = {}
@@ -281,7 +286,7 @@ def gate(root, passes):
     for suite in suites:
         control = None
         base = root / ("surface" if suite == "placed" else "results")
-        for mode in MATERIAL:
+        for mode in modes:
             m = read(base / suite / mode / "manifest.json")
             if not m.get("complete"):
                 raise ValueError(f"{suite} incomplete")
@@ -316,6 +321,7 @@ def gate(root, passes):
     def check(metric, value, limit, direction=">="):
         valid = (
             value is not None
+            and limit is not None
             and {
                 ">=": lambda: value >= limit,
                 ">": lambda: value > limit,
@@ -328,26 +334,75 @@ def gate(root, passes):
         )
 
     for k, target in zip(SCORES, (78, 82), strict=True):
-        check("placed " + k, matrix["placed", "v6"][k], target)
-        check("placed gain " + k, matrix["placed", "v6"][k], matrix["placed", "v5_6"][k], ">")
-        check("original CMU " + k, matrix["cmu", "v6"][k], matrix["cmu", "v1"][k] - 2)
-        check("calibrated " + k, matrix["calibrated", "v6"][k], matrix["calibrated", "v1"][k], ">")
+        check("placed " + k, matrix["placed", candidate][k], target)
+        check(
+            "placed gain " + k, matrix["placed", candidate][k], matrix["placed", baseline][k], ">"
+        )
+        check("original CMU " + k, matrix["cmu", candidate][k], matrix["cmu", "v1"][k] - 2)
+        check(
+            "calibrated " + k,
+            matrix["calibrated", candidate][k],
+            matrix["calibrated", "v1"][k],
+            ">",
+        )
         for suite in SUITES:
-            check(suite + " retention " + k, matrix[suite, "v6"][k], matrix[suite, "v5_6"][k] - 2)
-    check("stationary box", matrix["still", "v6"][SCORES[0]], 100)
+            check(
+                suite + " retention " + k,
+                matrix[suite, candidate][k],
+                matrix[suite, baseline][k] - 2,
+            )
+    check("stationary box", matrix["still", candidate][SCORES[0]], 100)
     for k in ("body", "patch"):
-        m = matrix["placed", "v6"]
+        m = matrix["placed", candidate]
         check(k + " final half second", m[k + "_last_pct"], 75)
         check(k + " drift recall", m[k + "_drift_recall_pct"], 70)
         check(k + " false recovery", m[k + "_false_recovery_pct"], 25, "<")
-        old = sum(
-            r["template_updated"] == "True" and r["outcome"] == "wrong" and r["group"] == k
-            for r in rows(root / "surface/placed/v5_6/samples.csv")
-        )
+        if candidate == "v7":
+            # Preserve the V6 milestone against the published V5.6 counts
+            # even though that tracker is outside the three-way V7 replay.
+            if m[k + "_samples"] != 32585:
+                raise ValueError("Movement denominator changed")
+            old = {"patch": 897, "body": 650}[k]
+        else:
+            old = sum(
+                r["template_updated"] == "True" and r["outcome"] == "wrong" and r["group"] == k
+                for r in rows(root / "surface/placed/v5_6/samples.csv")
+            )
         check(k + " incorrect updates", m[k + "_wrong_updates"], 0.4 * old, "<=")
+    if candidate == "v7":
+        from .volume_precision import audit as audit_precision
+
+        table, feet = audit_precision(root)
+        for group in ("patch", "body"):
+            for suite in ("placed", "calibrated"):
+                values = {
+                    r["tracker"]: r
+                    for r in table
+                    if r["split"] == "all" and r["suite"] == suite and r["group"] == group
+                }
+                check(
+                    f"{suite} {group} wrong update share",
+                    values[candidate]["wrong_update_pct"],
+                    values[baseline]["wrong_update_pct"],
+                    "<=",
+                )
+                for metric in ("drift_precision_pct", "admission_precision_pct"):
+                    check(
+                        f"{suite} {group} {metric}",
+                        values[candidate][metric],
+                        values[baseline][metric],
+                        ">",
+                    )
+        for role in ("left_foot", "right_foot"):
+            values = {
+                r["tracker"]: r["within10_pct"]
+                for r in feet
+                if r["phase"] == "action" and r["role"] == role and r["split"] == "all"
+            }
+            check("calibrated " + role, values[candidate], values[baseline], ">")
     check("timing passes", passes, 3)
     for r in times:
-        if r["tracker"] == "v6":
+        if r["tracker"] == candidate:
             for metric, limit in zip(("marker", "algorithm", "total"), (6, 15, 25), strict=True):
                 check(r["suite"] + " " + metric + " P95", r[metric + "_p95_ms"], limit, "<=")
     write_table(root / "gates.csv", checks)
@@ -363,16 +418,17 @@ def gate(root, passes):
 
 
 def report(root, passes):
+    modes = compared_modes(root / "results")
     standing_quality(root / "results")
     audit(root / "results", SUITES)
     audit(root / "surface", ("placed",))
-    conditions(root / "results", SUITES)
-    conditions(root / "results", ("diagnostic",), root / "results/extra")
-    conditions(root / "surface", ("placed",))
+    conditions(root / "results", SUITES, candidate=modes[-1])
+    conditions(root / "results", ("diagnostic",), root / "results/extra", candidate=modes[-1])
+    conditions(root / "surface", ("placed",), candidate=modes[-1])
     audit(root / "results", ("diagnostic",), root / "results/extra")
     gate(root, passes)
     group = []
-    for mode in MATERIAL:
+    for mode in modes:
         meta = read(root / "results/diagnostic" / mode / "manifest.json")
         group.extend(dict(tracker=mode, **c) for c in meta["cases"])
     write_table(root / "diagnostic.csv", group)

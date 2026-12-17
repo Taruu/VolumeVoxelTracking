@@ -70,6 +70,8 @@ def layout(number, suite, case, label, modes):
         middle, last = "V5    /    Local memory", "V5.6    /    Cooperative"
     if "v6" in modes:
         middle, last = "V5.6    /    Cooperative", "V6    /    Protected memory"
+    if "v7" in modes:
+        middle, last = "V6    /    Protected memory", "V7    /    Verified admission"
     for k, (x, label) in enumerate(zip(XS, ("V1    /    Centroid", middle, last), strict=True)):
         title(img, label, x, 140, 26, STYLE[k], True)
         cv.line(img, (x, 184), (x + W, 184), STYLE[k], 3)
@@ -142,11 +144,25 @@ def panel(img, x, board, project, row, data, case, history=None, voxels=None):
         rejected = sum(m["cooperation"]["rejected"] for m in markers)
         candidates = sum(d["candidates"] for d in details)
         cells = round(np.mean([m["memory"]["cells"] for m in markers]))
+        description = (
+            f"Cells {cells}   Candidates {candidates}   Added {added}   Rejected {rejected}"
+        )
+        if "drift_risk" in details[0]:
+            blocked = sum(d["reference_rejected"] for d in details)
+            description = (
+                f"Cells {cells}    Candidates {candidates}    Added {added}    Off ref. {blocked}"
+            )
+            for j, detail in enumerate(details):
+                x0 = x + 7 + 92 * (j % 5)
+                y = 722 + 103 * (j // 5)
+                width = round(74 * detail["drift_risk"])
+                if width:
+                    cv.line(img, (x0, y), (x0 + width, y), BLUE, 2)
         value(
             img,
             x,
             918,
-            f"Cells {cells}   Candidates {candidates}   Added {added}   Rejected {rejected}",
+            description,
             15,
             BLUE,
         )

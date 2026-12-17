@@ -990,3 +990,61 @@ TEST(Engine, MutualVoxelAssociationHasUniqueIDsAndSurvivesReset) {
     engine.reset();
   }
 }
+
+TEST(VolumeMarkers, BoundaryCalibrationPrefersSupportedLowBandToDenseDistractor) {
+  // A low orange surface with a denser blue patch above it. A single
+  // isolated stereo outlier must not lower the learned floor.
+  std::vector<VoxelSnapshot> points;
+  auto add = [&](Vec p, cv::Vec3b color) {
+    points.push_back({points.size() + 1, 0, p, 1, 0, {color, true}});
+  };
+  for (int j = 0; j < 20; ++j) {
+    add({.025 * (j % 5 - 2), .012 * (j / 5), .05 + .021 * (j % 3)}, {225, 150, 60});
+    add({.03 * (j % 5 - 2), 1.65 + .01 * (j / 5), 0.}, {140, 110, 120});
+  }
+  for (int j = 0; j < 70; ++j)
+    add({.005 * (j % 7 - 3), .115 + .005 * (j / 7), .015}, {70, 110, 235});
+  add({0., -.35, .015}, {70, 110, 235});
+  VolumeMarkers tracking(0, {{{0., -.795, 0.}, .095}}, {VolumeMode::V7, 30});
+  for (int j = 0; j < 30; ++j) {
+    auto m = tracking.update(j / 30., points)[0];
+    EXPECT_LT(m.position[1], .07);
+    ASSERT_GE(m.voxelIDs.size(), 4u);
+    for (auto id : m.voxelIDs)
+      EXPECT_GT(points.at(id - 1).appearance.rgb[0], 200);
+  }
+  EXPECT_EQ(tracking.status(), CalibrationState::Accepted);
+  EXPECT_DOUBLE_EQ(tracking.evidence(0).extent, .34);
+}
+
+TEST(VolumeMarkers, AdmissionRejectsRepeatedUnanchoredMaterialEvenWithFreshIds) {
+  auto cloud = patchCloud();
+  for (auto &v : cloud)
+    v.appearance = cloud.front().appearance;
+  VolumeMarkers tracking(1, {}, {VolumeMode::V7});
+  tracking.update(0, cloud);
+  // A second island with the same color is close enough for provisional
+  // support but outside the immutable view. Replace all original IDs.
+  auto extra = cloud.front();
+  extra.position[1] += .088;
+  extra.id = 99;
+  for (auto &v : cloud)
+    v.id += 100;
+  cloud.push_back(extra);
+  bool replaced = false, rejected = false;
+  for (int j = 1; j <= 20; ++j) {
+    auto m = tracking.update(j / 30., cloud)[0];
+    const auto &ev = tracking.evidence(0);
+    EXPECT_EQ(m.state, State::Tracking);
+    EXPECT_GE(ev.driftRisk, 0.);
+    EXPECT_LE(ev.driftRisk, 1.);
+    EXPECT_FALSE(ev.updated && ev.drift);
+    if (j < 3)
+      EXPECT_TRUE(ev.learned.empty());
+    EXPECT_EQ(std::count(ev.learned.begin(), ev.learned.end(), 99), 0);
+    rejected |= ev.referenceRejected > 0;
+    replaced |= !ev.learned.empty();
+  }
+  EXPECT_TRUE(rejected);
+  EXPECT_TRUE(replaced);
+}

@@ -4,7 +4,7 @@ Track independent virtual markers on moving 3D surfaces using a local C++20 CPU 
 
 **Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. V5 gives each marker its own local map, checks motion across cameras and estimates the probability of a measured 10 cm hit. A separate movement test places the hip, knees and feet directly on visible voxels in the first recorded pose. The articulated body solver remains a separate experiment.
 
-[V6 material experiments](docs/volume-v6.md) · [Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5.6 cooperative tracking](docs/volume-v56.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
+[V7 admission, drift and foot tracking](docs/volume-v7.md) · [V6 material experiments](docs/volume-v6.md) · [Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5.6 cooperative tracking](docs/volume-v56.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
 
 ## Build on Linux
 
@@ -71,6 +71,14 @@ Use `--list` to inspect work before running, `--cases` to select exact case name
 ## Independent virtual volume trackers
 
 Include [vvt/volume.hpp](core/include/vvt/volume.hpp) and call `VolumeMarkers::update(time, engine.snapshot())` after processing each camera set. Construct a new marker set for each sequence. Automatic patches and user-specified offsets move independently. V1 remains the default. V2 estimates positions and confirms recovery over three observations. V3 provides an experimental rotation estimate whose reliability depends on surface detail.
+
+[V7](docs/volume-v7.md) checks repeated observations against protected views before admitting new voxels. It estimates drift risk separately for automatic and named regions and uses locally supported surfaces for standing calibration. Choose `VolumeMode::V7` or `--tracker v7` to try it. V1 remains the default.
+
+```bash
+bash scripts/volume-v7.sh runs/volume-v7
+```
+
+The script compares V1, V6 and V7 on the same 369 trials. It also isolates the effect of standing selection on the 101 calibrated trials. Open `results/review.html`, `surface/review.html` and `results/extra/review.html` inside the run directory to browse the three comparison movies. The [reproduction guide](docs/volume-v7.md#reproduce-the-experiment) covers reusing camera inputs.
 
 [V6](docs/volume-v6.md) adds protected memory, rotation-aware registration, longer recovery confirmation and peer-assisted search. Use `VolumeMode::V6` and pass synchronized views to `update(time, snapshot, &rig, &frames)`. The 369-trial comparison covers 228 standard trials, 101 first-frame placements and 40 additional diagnostics. The calibrated named markers regressed against V5.6, so V6 stays opt-in.
 

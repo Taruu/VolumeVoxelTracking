@@ -15,7 +15,16 @@ from .sphere_bench import LOWER, reference
 from .sphere_cases import CACHE
 from .volume_bench import settings
 from .volume_inputs import START, names
-from .volume_matrix import replay, GUARDED, STAGES, MEMORY, LINK_TEST, MATERIAL, compared_modes
+from .volume_matrix import (
+    replay,
+    GUARDED,
+    STAGES,
+    MEMORY,
+    LINK_TEST,
+    MATERIAL,
+    PRECISION,
+    compared_modes,
+)
 from .volume_score import evaluate
 from .voxel_body import exact_frames
 from .voxel_scenes import INTERACTIONS
@@ -125,7 +134,7 @@ def check(root, baseline=None):
             cfg = read(run.parent / m["trials"][name]["config"])["volume_markers"]
             with (run / name / "predictions.jsonl").open() as stream:
                 markers = json.loads(next(islice(stream, START, None)))["volume_markers"][5:]
-            if baseline and mode in (*MEMORY, *GUARDED, "v5_6", "v6"):
+            if baseline and mode in (*MEMORY, *GUARDED, "v5_6", "v6", "v7"):
                 # Cross-set links can change automatic trajectories after placement.
                 with (
                     (run / name / "predictions.jsonl").open() as placed,
@@ -134,7 +143,7 @@ def check(root, baseline=None):
                     for i, (a, b) in enumerate(zip(placed, original, strict=True)):
                         if (
                             i >= START
-                            and (mode not in ("v5_6", "v6") or i == START)
+                            and (mode not in ("v5_6", "v6", "v7") or i == START)
                             and automatic_markers(a) != automatic_markers(b)
                         ):
                             raise ValueError(f"{mode}/{name}: automatic patches changed at {i}")
@@ -173,11 +182,18 @@ if __name__ == "__main__":
     parser.add_argument(
         "--baseline", type=Path, help="Verify automatic patches against the standard matrix"
     )
-    parser.add_argument("--candidate", choices=("v4", "v5", "stages", "v5_6", "v6"), default="v4")
+    parser.add_argument(
+        "--candidate", choices=("v4", "v5", "stages", "v5_6", "v6", "v7"), default="v4"
+    )
     args = parser.parse_args()
-    modes = {"v4": GUARDED, "v5": MEMORY, "stages": STAGES, "v5_6": LINK_TEST, "v6": MATERIAL}[
-        args.candidate
-    ]
+    modes = {
+        "v4": GUARDED,
+        "v5": MEMORY,
+        "stages": STAGES,
+        "v5_6": LINK_TEST,
+        "v6": MATERIAL,
+        "v7": PRECISION,
+    }[args.candidate]
     if args.stage in ("replay", "all"):
         replay(
             args.source,
@@ -190,6 +206,7 @@ if __name__ == "__main__":
                 "stages": "stages",
                 "v5_6": "links",
                 "v6": "material",
+                "v7": "precision",
             }[args.candidate],
             placements=initial_selections(args.source, args.out),
         )

@@ -34,7 +34,7 @@ def context(target, part, geometry, previous):
     return near, float(FPS * np.degrees(np.arccos(np.clip((trace - 1) * 0.5, -1, 1))))
 
 
-def conditions(root, suites, output=None):
+def conditions(root, suites, output=None, candidate="v6"):
     output = output or root
     output.mkdir(exist_ok=True)
     bins = defaultdict(list)
@@ -44,7 +44,7 @@ def conditions(root, suites, output=None):
             "suite name frame phase role speed_mps local_visible proximity angular_deg_s outcome error_cm".split()
         )
         for suite in suites:
-            directory = root / suite / "v6"
+            directory = root / suite / candidate
             inputs = read(Path(read(directory / "manifest.json")["source"]) / "manifest.json")[
                 "inputs"
             ]

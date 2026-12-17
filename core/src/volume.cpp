@@ -441,6 +441,10 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
             outer += d < .39;
           }
         patch.extent = inner >= 4 && outer < inner * 1.35 ? .34 : region ? regionContext : .60;
+        // A small selection beside the occupied lower boundary should not
+        // follow a distant surface just because it has the same color.
+        if (placing && patch.boundary)
+          patch.extent = .34;
       }
       patch.context = centroid(patch.extent);
       m.state = std::isfinite(patch.last) ? State::Tracking : State::Discovered;

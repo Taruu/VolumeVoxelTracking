@@ -7,7 +7,8 @@ from pathlib import Path
 from .cmu_video import concatenate, encode, table
 from .common import read
 from .volume_compare_video import segment
-from .volume_matrix import MATERIAL
+from .volume_matrix import compared_modes
+from .volume_compare import precision_cards
 from .volume_review import review
 from .volume_inputs import FPS, names
 
@@ -17,7 +18,8 @@ def movie(root, jobs):
     folder = output / "segments"
     folder.mkdir(exist_ok=True, parents=True)
     output.mkdir(exist_ok=True)
-    meta = [read(root / "diagnostic" / mode / "manifest.json") for mode in MATERIAL]
+    modes = compared_modes(root)
+    meta = [read(root / "diagnostic" / mode / "manifest.json") for mode in modes]
     for m in meta:
         if (
             not m.get("complete")
@@ -34,7 +36,8 @@ def movie(root, jobs):
             lines.append(f"file '{path}'")
     cursor = meta[0]["frames"]
     data = []
-    for label, m in zip(("V1", "V5.6", "V6"), meta, strict=True):
+    for name, m in zip(modes, meta, strict=True):
+        label = name.upper().replace("_6", ".6")
         g = m["groups"][0]
         data.append(
             [
@@ -56,8 +59,14 @@ def movie(root, jobs):
     encode(folder / "Diagnostics.mp4", repeat(summary, 8 * FPS))
     lines.append("file 'Diagnostics.mp4'")
     chapters.append(dict(start_s=round(cursor / FPS, 3), trial="summary", name="Diagnostics"))
-    concatenate(output, folder, lines, chapters, cursor + 8 * FPS)
-    review(output, {"diagnostic": dict(zip(MATERIAL, meta, strict=True))}, chapters)
+    cursor += 8 * FPS
+    for name, card in precision_cards(root, "diagnostic"):
+        encode(folder / (name + ".mp4"), repeat(card, 8 * FPS))
+        lines.append(f"file '{name}.mp4'")
+        chapters.append(dict(start_s=round(cursor / FPS, 3), trial="summary", name=name))
+        cursor += 8 * FPS
+    concatenate(output, folder, lines, chapters, cursor)
+    review(output, {"diagnostic": dict(zip(modes, meta, strict=True))}, chapters)
 
 
 if __name__ == "__main__":

@@ -121,7 +121,11 @@ int main(int argc, char **argv) try {
     for (auto &s : vol.at("regions"))
       regions.push_back({placed ? Vec{} : vec(s.at("offset")), s.at("radius")});
     std::string mode = vol.value("mode", "v1");
-    if (mode == "material")
+    if (mode == "precision")
+      versions = {"v1", "v6", "v7"};
+    else if (mode == "floor_test")
+      versions = {"v6", "v6_floor", "v7_trim", "v7"};
+    else if (mode == "material")
       versions = {"v1", "v5_6", "v6"};
     else if (mode == "policies")
       versions = {"v6_independent", "v6", "v6_output", "v6_persistent"};
@@ -150,8 +154,10 @@ int main(int argc, char **argv) try {
         algorithm = VolumeMode::V3;
       else if (version == "v4" || version == "v4_raw")
         algorithm = VolumeMode::V4;
-      else if (version == "v6" || version == "v6_output" || version == "v6_persistent" ||
-               version == "v6_independent" ||
+      else if (version == "v7" || version == "v7_trim")
+        algorithm = VolumeMode::V7;
+      else if (version == "v6_floor" || version == "v6" || version == "v6_output" ||
+               version == "v6_persistent" || version == "v6_independent" ||
                (version.size() == 4 && version.starts_with("v6_") && version[3] >= '1' &&
                 version[3] <= '6'))
         algorithm = VolumeMode::V6;
@@ -162,7 +168,8 @@ int main(int argc, char **argv) try {
         throw std::invalid_argument("Unknown volume mode");
       MarkerOptions options{algorithm, vol.value("standing_frames", 0),
                             version != "v4_raw" && vol.value("recovery", true)};
-      if (algorithm == VolumeMode::V6) {
+      if (algorithm == VolumeMode::V6 || algorithm == VolumeMode::V7) {
+        options.supportedCalibration = version == "v6_floor" || version == "v7";
         options.experiment = version.size() == 4 ? version.back() - '0' : 6;
         options.peers = version == "v6_output"        ? PeerPolicy::Output
                         : version == "v6_persistent"  ? PeerPolicy::Persistent
@@ -350,7 +357,7 @@ int main(int argc, char **argv) try {
           return ids;
         };
         marker["support_ids"] = actual(v.voxelIDs);
-        const bool material = versions[j].starts_with("v6");
+        const bool material = versions[j].starts_with("v6") || versions[j].starts_with("v7");
         marker["recovered"] = markers[j].recovered(v.id - 1);
         if (versions[j] == "v4" || versions[j] == "v4_raw" || versions[j].starts_with("v5") ||
             material) {
@@ -383,6 +390,10 @@ int main(int argc, char **argv) try {
                                     {"registration_ms", ev.registrationMs},
                                     {"recovery_ms", ev.recoveryMs},
                                     {"cooperation_ms", ev.cooperationMs}};
+              if (versions[j].starts_with("v7")) {
+                marker["material"]["drift_risk"] = ev.driftRisk;
+                marker["material"]["reference_rejected"] = ev.referenceRejected;
+              }
             }
             if (material || versions[j] == "v5_6" || versions[j] == "v5_local")
               marker["cooperation"] = {

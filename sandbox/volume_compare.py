@@ -2,7 +2,7 @@
 
 import argparse
 import csv
-from itertools import repeat
+from itertools import chain, repeat
 from pathlib import Path
 
 import cv2 as cv
@@ -94,7 +94,7 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
         checks = list(rows(root.parent / "gates.csv"))
         passed = sum(r["passed"] == "True" for r in checks)
         text[4:4] = [
-            f"**V6 promotion checks** — {passed} of {len(checks)} passed. "
+            f"**{compared_modes(root)[-1].upper()} promotion checks** — {passed} of {len(checks)} passed. "
             "The calibrated ranking below applies the historical V1 accuracy test only. "
             "See [all acceptance checks](../gates.csv) and [the ranking by suite](../ranking.csv).",
             "",
@@ -173,7 +173,7 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
                 f"With expanded recovery and confirmation disabled, {candidate.upper().replace('_6', '.6')} measured {result[SCORES[0]]:.2f}% of patches and {result[SCORES[1]]:.2f}% of regions within 10 cm. The recovery control contributes accuracy only.",
             ]
         )
-    if candidate in ("v4", "v5", "v5_6", "v6"):
+    if candidate in ("v4", "v5", "v5_6", "v6", "v7"):
         text.extend(
             [
                 "",
@@ -231,10 +231,10 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
             "",
             "[Full failure list](failures.csv) · [Trial selector](review.html) · [Matched stress pairs](controls.csv)",
             "",
-            "V6 estimates rotation on observable patches. The comparison keeps the original marker selections."
-            if candidate == "v6"
+            f"{candidate.upper()} estimates rotation on observable patches. The comparison keeps the original marker selections."
+            if candidate in ("v6", "v7")
             else f"{candidate.upper().replace('_6', '.6')} estimates position only. The comparison keeps the original marker selections."
-            if candidate in ("v4", "v5", "v5_6", "v6")
+            if candidate in ("v4", "v5", "v5_6", "v6", "v7")
             else "V3 rotation validity is an experimental estimate. The uniform cylinder has no observable axial reference. Its reported valid fraction is "
             + f"{cases['stress', 'v3', 'spin_uniform']['patch_rotation_valid_pct']:.2f}%.",
         ]
@@ -530,8 +530,8 @@ def cards(groups, times, drift_rows):
         "The stress set includes six long CMU windows. Rigid objects contribute only to the patch columns.",
         header,
         list(quality("stress", "all")),
-        "V6 uses local rotation only with sufficient geometry and appearance evidence."
-        if tracker == "v6"
+        f"{tracker.upper()} uses local rotation only with sufficient geometry and appearance evidence."
+        if tracker in ("v6", "v7")
         else f"{tracker.upper().replace('_6', '.6')} estimates position only. The uniform cylinder tests material drift when axial spin is ambiguous."
         if guarded
         else "Rotation is experimental. Uniform cylinders have no observable spin reference.",
@@ -603,6 +603,68 @@ def cards(groups, times, drift_rows):
     yield "Resources", load
 
 
+def precision_cards(root, suite):
+    if "v7" not in compared_modes(root) or not (root.parent / "precision.csv").exists():
+        return
+
+    def pct(value):
+        return f"{float(value):.1f}%" if value else "—"
+
+    data = [
+        r
+        for r in rows(root.parent / "precision.csv")
+        if r["suite"] == suite and r["split"] == "all"
+    ]
+    yield (
+        "Admission",
+        table(
+            f"{suite.upper()}    /    MATERIAL IDENTITY",
+            "What entered trusted memory?",
+            "Admission precision uses labeled new cells after initialization. The final columns score warnings on measured positions.",
+            ("SET", "CORRECT CELLS", "ADMISSION PREC.", "ALARM PREC.", "ALARM RECALL"),
+            [
+                [
+                    r["tracker"].upper()
+                    + "   /   "
+                    + ("Patches" if r["group"] == "patch" else "Named"),
+                    f"{int(r['correct_admissions']):,}",
+                    pct(r["admission_precision_pct"]),
+                    pct(r["drift_precision_pct"]),
+                    pct(r["drift_recall_pct"]),
+                ]
+                for r in data
+            ],
+            "An alarm is correct when the measured position is over 10 cm from its bound target.",
+            right="V6 AND V7    /    30 Hz",
+        ),
+    )
+    if suite == "calibrated":
+        feet = [r for r in rows(root.parent / "feet.csv") if r["split"] == "all"]
+        scores = {(r["tracker"], r["role"], r["phase"]): r["within10_pct"] for r in feet}
+        yield (
+            "Foot calibration",
+            table(
+                "101 STANDING STARTS    /    CALIBRATION",
+                "Foot tracking across the transition",
+                "Both trackers learn their regions during standing and retain their identities throughout the action.",
+                ("TRACKER", "STANDING", "TRANSITION", "ACTION"),
+                [
+                    [
+                        m.upper() + "   /   " + role.replace("_", " "),
+                        *[
+                            pct(scores[m, role, phase])
+                            for phase in ("standing", "transition", "action")
+                        ],
+                    ]
+                    for role in ("left_foot", "right_foot")
+                    for m in ("v6", "v7")
+                ],
+                "Unmeasured and unbound positions remain misses. Only recorded action frames enter the calibrated score.",
+                right="WITHIN 10 CM    /    30 Hz",
+            ),
+        )
+
+
 def assemble(root, groups, times, chapters, cursor):
     folder = root / "segments"
     lines = []
@@ -611,11 +673,15 @@ def assemble(root, groups, times, chapters, cursor):
         if not path.exists():
             raise ValueError(f"Missing video chapter {path}")
         lines.append(f"file '{path.name}'")
-    for name, card in cards(groups, times, rows(root / "cmu_drift.csv")):
+    for name, card in chain(
+        cards(groups, times, rows(root / "cmu_drift.csv")), precision_cards(root, "calibrated")
+    ):
         chapters.append(dict(start_s=round(cursor / FPS, 3), trial="summary", name=name))
-        cv.imwrite(str(root / (name + ".png")), card)
-        encode(folder / (name + ".mp4"), repeat(card, 8 * FPS))
-        lines.append(f"file '{name}.mp4'")
+        # FFmpeg's safe concat list accepts only portable file names.
+        stem = name.replace(" ", "_")
+        cv.imwrite(str(root / (stem + ".png")), card)
+        encode(folder / (stem + ".mp4"), repeat(card, 8 * FPS))
+        lines.append(f"file '{stem}.mp4'")
         cursor += 8 * FPS
     concatenate(root, folder, lines, chapters, cursor)
 

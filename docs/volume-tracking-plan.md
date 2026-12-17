@@ -4,11 +4,21 @@
 
 [V4 results and surface placement](volume-v4.md) · [V2 comparison and reproducible protocol](volume-v2.md) · [V1 baseline](volume-markers.md) · [Requirements and data](requirements.md) · [Original voxel tests](voxel-benchmark.md)
 
-## V6 status
+## V7 status and next tests
+
+[V7 results and reproduction](volume-v7.md) cover the same 369 trials and a separate four-way calibration replay. Locally supported standing selection raised action accuracy from 55.03% to 92.96% for the left foot and from 84.07% to 94.50% for the right. Admission and drift warning precision improved for both sets on first-frame movement. Automatic movement accuracy and recall declined. V7 passed 43 of 53 checks and stays opt-in.
+
+1. Retain the standing improvement as an independent control. Test sparse lower surfaces, similar colors, isolated floor noise and the missing right-side support in `38_03`. Compare both knees alongside the feet.
+2. Isolate the protected reference test from the more frequent template updates. Measure correct and incorrect cell counts at matched update frequency. Check the named movement admissions and the increase in incorrect automatic updates.
+3. Separate alert quality from learning decisions. Compare precision at matched recall on new subjects. Test the fall in automatic recall on movement and the additional false alerts on stress trials before changing thresholds.
+4. Investigate the diagnostic lost fraction, which grew from 8.84% to 16.92%. Replay long motion and occlusion with fixed voxel IDs and with replacement. Require positive evidence for correct returns. Zero named recoveries leave the error rate unknown.
+5. Keep the two marker sets equally weighted. Retest the rotating drum and tumbling prism against an unchanged reconstruction control. Profile the noisy-camera case separately because it accounted for 202 of 245 late frames.
+
+## V6 history
 
 The [V6 study](volume-v6.md) separates identity loss, visibility, admission errors and false recovery. Compare both marker sets equally. Protect material memory before applying stronger prediction or peer rules. Keep experiments isolated from the default tracker until the promotion criteria pass.
 
-V6 passed 29 of 39 checks. Its automatic movement accuracy reached 72.60% and its named accuracy reached 76.38%. Calibrated and stress named accuracy regressed by more than two points. The next experiments should proceed in this order.
+V6 passed 29 of 39 checks. Its automatic movement accuracy reached 72.60% and its named accuracy reached 76.38%. Calibrated and stress named accuracy regressed by more than two points. These findings set the priorities for the next experiments.
 
 1. Isolate standing height trimming from seed selection on the 101 paired calibrated recordings. Track the left foot through transition and action. Preserve the 38_03 rejection.
 2. Separate reliable and unreliable learning. Report errors per bound update and correct updates retained. Check the drift detector on slow motion, knees and contact before changing its thresholds.

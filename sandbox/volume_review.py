@@ -79,7 +79,7 @@ def review(root, meta=None, chapters=None):
             links["stages"] = "Stages"
     if "v6" in modes and guarded:
         extras = {
-            "../gates": "V6 acceptance",
+            "../gates": modes[-1].upper() + " acceptance",
             "../regressions": "Regression windows",
             "standing_quality": "Standing support",
             "../peers/policies": "Cooperation policies",
@@ -94,6 +94,12 @@ def review(root, meta=None, chapters=None):
             condition_summary="Motion and visibility",
             profile="Stage timings",
         )
+        if "v7" in modes:
+            prefix = "../../" if diagnostic else "../"
+            extras[prefix + "precision"] = "Admission and drift"
+            extras[prefix + "feet"] = "Foot calibration"
+            extras[prefix + "precision_by_trial"] = "By marker"
+            extras[prefix + "calibration_controls"] = "Calibration controls"
         links.update({k: v for k, v in extras.items() if (root / (k + ".csv")).is_file()})
     elif "v5_6" in modes and guarded:
         links.update(cooperation="Shared positions", assists="Corrections")
@@ -195,6 +201,8 @@ def review(root, meta=None, chapters=None):
         memory_guide = " Gold lines show accepted neighbor corrections. Links counts stable pairs. Assists counts corrected markers. New cells counts additions to local maps. V5.6 keeps V5 confidence before correction."
     if "v6" in modes:
         memory_guide = " Gold lines show V5.6 corrections. Blue lines show peer proposals in V6. Blue points contribute support and green rings mark insertions. V6 marks drift in gold and memory rollback in red. Cells is the mean map size. Candidates, admissions and rejections are totals across markers."
+    if "v7" in modes:
+        memory_guide = " Blue points show support. Green rings mark insertions. The thin blue bars under V7 errors show estimated drift risk. Gold marks warnings and red marks rollback. Off ref. counts provisional points rejected by the reference check. Blue lines show peer proposals."
     baseline_label = baseline.upper().replace("_6", ".6") if baseline else ""
     for label, content in {
         "default_mode": modes[-1],

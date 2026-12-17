@@ -4,7 +4,7 @@
 #include <optional>
 
 namespace vvt {
-enum class VolumeMode { V1, V2, V3, V4, V5, V6 };
+enum class VolumeMode { V1, V2, V3, V4, V5, V6, V7 };
 enum class PeerPolicy { Independent, Search, Output, Persistent };
 enum class MaterialState { Trusted, Uncertain, Predicting, Searching, Confirming };
 enum class CalibrationState { Disabled, Collecting, Accepted, Rejected };
@@ -20,6 +20,7 @@ struct MarkerOptions {
   int experiment = 6;
   PeerPolicy peers = PeerPolicy::Search;
   bool cameraRecovery = true;
+  std::optional<bool> supportedCalibration;
 };
 
 struct VolumeEvidence {
@@ -31,6 +32,8 @@ struct VolumeEvidence {
   std::vector<uint64_t> neighbors;
   Vec correction{};
   MaterialState materialState = MaterialState::Searching;
+  double driftRisk = 0;
+  int referenceRejected = 0;
   double idAgreement = 0, identity = 0, recovery = 0, measurement = 0, uncertainty = 1, trend = 0;
   bool rollback = false, rotationObserved = false;
   int keyframes = 0, candidates = 0;
@@ -96,7 +99,7 @@ class VolumeMarkers {
     VolumeEvidence evidence;
     Memory memory;
     int confirm = 0, stable = 0;
-    bool recovered = false, interrupted = false;
+    bool recovered = false, interrupted = false, boundary = false;
     explicit Patch(double r) : radius(r) {}
   };
   struct Fit {
@@ -123,8 +126,10 @@ class VolumeMarkers {
   bool protect(Patch &p, VirtualTracker &m, Vec point, double score, double time);
   void checkpoint(Patch &p, VirtualTracker &m, double time);
   void pyramid(const FrameSet &frames);
+  bool seventh() const { return options.mode == VolumeMode::V7; }
+  static double alarm(const Patch &p, bool region, double score);
   bool sixth(int stage = 1) const {
-    return options.mode == VolumeMode::V6 && options.experiment >= stage;
+    return (seventh() || options.mode == VolumeMode::V6) && options.experiment >= stage;
   }
   void remember(Patch &p, const Cloud &cloud, Vec point, double time);
   Vec localMotion(Patch &p, const Cloud &cloud, Vec point, double time);

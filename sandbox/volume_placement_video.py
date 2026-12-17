@@ -2,7 +2,7 @@
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
-from itertools import repeat
+from itertools import chain, repeat
 from pathlib import Path
 
 from .cmu_video import concatenate, encode, table
@@ -10,7 +10,7 @@ from .common import digest, read
 from .human_demo import INK, MINT, title
 from .runner import fingerprint
 from .sphere_bench import write_table
-from .volume_compare import rows, recovery_report
+from .volume_compare import rows, recovery_report, precision_cards
 from .volume_compare_video import frames
 from .volume_inputs import FPS, names
 from .volume_matrix import compared_modes
@@ -192,7 +192,7 @@ def movie(root, jobs):
         from .volume_confidence import audit
 
         audit(root)
-    for name, card in cards(summary, placed):
+    for name, card in chain(cards(summary, placed), precision_cards(root, "placed")):
         chapters.append(dict(start_s=round(cursor / FPS, 3), trial="summary", name=name))
         encode(folder / (name + ".mp4"), repeat(card, 8 * FPS))
         lines.append(f"file '{name}.mp4'")

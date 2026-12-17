@@ -40,7 +40,26 @@ bool VolumeMarkers::calibrate(const Cloud &cloud) {
     floor = std::min(floor, v->position[1]);
     top = std::max(top, v->position[1]);
   }
-  if (sixth() && cloud.size() >= 100) {
+  if (sixth() && options.supportedCalibration.value_or(seventh())) {
+    // Sparse lower surfaces can occupy less than one percentile. Keep the
+    // extreme when it belongs to a local surface, discarding isolated returns.
+    floor = INFINITY;
+    top = -INFINITY;
+    for (auto v : cloud) {
+      double y = v->position[1];
+      if (y >= floor && y <= top)
+        continue;
+      int neighbors = 0;
+      for (auto other : cloud) {
+        Vec d = v->position - other->position;
+        if (d.dot(d) <= .075 * .075 && ++neighbors == 4) {
+          floor = std::min(floor, y);
+          top = std::max(top, y);
+          break;
+        }
+      }
+    }
+  } else if (sixth() && cloud.size() >= 100) {
     std::vector<double> heights;
     for (auto v : cloud)
       heights.push_back(v->position[1]);
@@ -80,6 +99,10 @@ bool VolumeMarkers::calibrate(const Cloud &cloud) {
     Vec seed = origin + side * s.center[0] + forward * (s.center[2] + .08) + Vec(0, s.center[1], 0);
     auto &p = patches[automatic + j];
     auto &m = markers[automatic + j];
+    // A lower boundary is often sparsely sampled. Select the dominant
+    // appearance across the whole low band, not the densest point at its top.
+    p.boundary =
+        options.supportedCalibration.value_or(seventh()) && seed[1] - floor < 1.5 * s.radius;
     // Prefer locally consistent material around each neutral seed.
     double best = 0;
     Appearance color;
@@ -87,13 +110,21 @@ bool VolumeMarkers::calibrate(const Cloud &cloud) {
       Vec d = a->position - seed;
       if (d.dot(d) > s.radius * s.radius * 1.6)
         continue;
+      if (p.boundary && a->position[1] - floor > s.radius)
+        continue;
       double weight = 0;
       for (auto b : cloud) {
+        if (p.boundary) {
+          Vec r = b->position - seed;
+          if (r.dot(r) < s.radius * s.radius * 1.6 && b->position[1] - floor < s.radius)
+            weight += 1. / (1 + 20 * a->appearance.difference(b->appearance));
+          continue;
+        }
         Vec delta = b->position - a->position;
         if (delta.dot(delta) < .0049)
           weight += 1. / (1 + 12 * a->appearance.difference(b->appearance));
       }
-      weight /= 1 + 2 * d.dot(d) / (s.radius * s.radius);
+      weight /= 1 + (p.boundary ? .15 : 2.) * d.dot(d) / (s.radius * s.radius);
       if (weight > best) {
         best = weight;
         color = a->appearance;
@@ -101,6 +132,20 @@ bool VolumeMarkers::calibrate(const Cloud &cloud) {
     }
     if (best > 0 && (!p.stable || p.seed.difference(color) < .2))
       m.appearance = color;
+    if (p.boundary && best > 0) {
+      Vec sum{};
+      int n = 0;
+      for (auto b : cloud) {
+        Vec d = b->position - seed;
+        if (d.dot(d) < 2 * s.radius * s.radius && b->position[1] - floor < s.radius &&
+            m.appearance.difference(b->appearance) < .15) {
+          sum += b->position;
+          ++n;
+        }
+      }
+      if (n >= 4)
+        seed = .35 * seed + .65 * sum / n;
+    }
     m.position = p.stable ? (seed + p.calibrated * p.stable) / (p.stable + 1.) : seed;
   }
   return true;

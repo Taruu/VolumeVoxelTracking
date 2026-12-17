@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # From the project root with the Python environment activated.
 set -euo pipefail
-out=${1:-runs/volume-v6}
+candidate=${VOLUME_CANDIDATE:-v6}
+case "$candidate" in
+    v6) modes=(v1 v5_6 v6) ;;
+    v7) modes=(v1 v6 v7) ;;
+    *) echo "Choose v6 or v7" >&2; exit 2 ;;
+esac
+out=${1:-runs/volume-$candidate}
 source_dir=${2:-"$out/voxels"}
 jobs=${JOBS:-4}
 passes=${PASSES:-3}
@@ -18,24 +24,31 @@ if (( $# < 2 )); then
     python -m sandbox.voxel_bench --stage replay --out "$source_dir"
     python -m sandbox.voxel_bench --stage score --out "$source_dir"
 fi
+declare -A inputs=([calibrated]="${CALIBRATED_INPUTS:-}" [stress]="${STRESS_INPUTS:-}" [diagnostic]="${DIAGNOSTIC_INPUTS:-}")
 for suite in calibrated stress diagnostic; do
-    python -m sandbox.volume_inputs --source "$source_dir" --out "$out/$suite" \
+    if [[ -n "${inputs[$suite]}" ]]; then continue; fi
+    inputs[$suite]="$out/$suite"
+    python -m sandbox.volume_inputs --source "$source_dir" --out "${inputs[$suite]}" \
         --suite "$suite" --binary "$binary" --jobs "$jobs"
 done
-python -m sandbox.volume_checks "$source_dir" "$out/calibrated"
-python -m sandbox.volume_runs --root "$out" --original "$source_dir" --binary "$binary" \
-    --calibrated "$out/calibrated" --stress "$out/stress" --diagnostic "$out/diagnostic" --passes "$passes"
+python -m sandbox.volume_checks "$source_dir" "${inputs[calibrated]}"
+python -m sandbox.volume_runs --candidate "$candidate" --root "$out" --original "$source_dir" --binary "$binary" \
+    --calibrated "${inputs[calibrated]}" --stress "${inputs[stress]}" --diagnostic "${inputs[diagnostic]}" --passes "$passes"
 results="$out/results"
 for suite in original calibrated stress diagnostic; do
-    for tracker in v1 v5_6 v6; do
+    for tracker in "${modes[@]}"; do
         python -m sandbox.volume_bench --stage score --out "$results/$suite/$tracker" --jobs "$jobs"
     done
 done
 python -m sandbox.volume_placement --stage score --source "$source_dir" --out "$out/surface" \
-    --candidate v6 --jobs "$jobs" --baseline "$results"
+    --candidate "$candidate" --jobs "$jobs" --baseline "$results"
 python -m sandbox.volume_v6_report "$out" --passes "$passes"
-python -m sandbox.volume_experiments "$out" --source "$source_dir" --binary "$binary" --jobs "$jobs"
-python -m sandbox.volume_regressions "$out" --binary "$binary" --jobs "$jobs"
+if [[ "$candidate" == v7 ]]; then
+    python -m sandbox.volume_calibration_controls "$out" --binary "$binary" --jobs "$jobs"
+else
+    python -m sandbox.volume_experiments "$out" --source "$source_dir" --binary "$binary" --jobs "$jobs"
+    python -m sandbox.volume_regressions "$out" --binary "$binary" --jobs "$jobs"
+fi
 python -m sandbox.volume_compare_video "$results" --jobs "$jobs"
 python -m sandbox.volume_compare "$results" --assemble --passes "$passes"
 python -m sandbox.volume_placement_video "$out/surface" --jobs "$jobs"
