@@ -40,6 +40,15 @@ bool VolumeMarkers::calibrate(const Cloud &cloud) {
     floor = std::min(floor, v->position[1]);
     top = std::max(top, v->position[1]);
   }
+  if (sixth() && cloud.size() >= 100) {
+    std::vector<double> heights;
+    for (auto v : cloud)
+      heights.push_back(v->position[1]);
+    std::sort(heights.begin(), heights.end());
+    const size_t trim = heights.size() / 100;
+    floor = heights[trim];
+    top = heights[heights.size() - 1 - trim];
+  }
   if (top - floor < .6)
     return false;
   Vec upper{};
@@ -97,9 +106,9 @@ bool VolumeMarkers::calibrate(const Cloud &cloud) {
   return true;
 }
 
-VolumeMarkers::Template VolumeMarkers::capture(const Cloud &cloud, Vec point) {
+VolumeMarkers::Template VolumeMarkers::capture(const Cloud &cloud, Vec point, size_t capacity) {
   Template model;
-  size_t count = std::min<size_t>(16, cloud.size());
+  size_t count = std::min(capacity, cloud.size());
   for (size_t i = 0; i < count; ++i) {
     auto v = cloud[i * cloud.size() / count];
     model.push_back({v->id, v->position - point, normal(cloud, v->position), v->appearance});
@@ -228,9 +237,22 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
       nearby.push_back(v);
   }
   double gate = std::min(.12, .068 + extra * .45);
-  Fit fixed = fit(p.original, nearby, point, gate, options.mode == VolumeMode::V3 && !missing);
+  Template oriented;
+  if (sixth(2)) {
+    oriented = p.original;
+    for (auto &f : oriented) {
+      f.offset = p.memory.orientation * f.offset;
+      f.normal = p.memory.orientation * f.normal;
+    }
+  }
+  const auto &anchor = sixth(2) ? oriented : p.original;
+  const bool rotation = sixth(2) && !missing && !p.memory.quarantine && !p.memory.suspicion;
+  Fit fixed =
+      fit(anchor, nearby, point, gate, (options.mode == VolumeMode::V3 && !missing) || rotation);
+  if (sixth(2))
+    p.evidence.uncertainty = fixed.pairs ? fixed.residual : 1.;
   Fit recent = fit(p.recent, nearby, point, gate, false);
-  bool memory = options.mode == VolumeMode::V5;
+  bool memory = options.mode == VolumeMode::V5 || sixth();
   bool multi = memory && options.stage >= 3 && options.recovery;
   if (options.mode == VolumeMode::V4 || memory) {
     bool island = p.extent < .4;
@@ -251,12 +273,18 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
       double innovation = cv::norm(center - prior);
       double continuity = std::exp(-innovation / (.085 + travel));
       double value = .48 * a.score + .32 * b.score + .20 * continuity;
+      if (sixth(4) && missing && a.pairs >= 3) {
+        double retained = a.score;
+        for (const auto &ref : p.memory.references)
+          retained = std::max(retained, fit(ref, nearby, center, gate, false).score);
+        value = .85 * value + .15 * retained;
+      }
       matches.push_back({center, a, b, value});
     };
     propose(point, fixed, recent);
     auto test = [&](Vec at) {
       for (const auto &candidate : matches)
-        if (cv::norm(candidate.center - at) < .042)
+        if (cv::norm(candidate.center - at) < (sixth(5) ? .006 : .042))
           return;
       Cloud local;
       for (auto v : cloud) {
@@ -264,9 +292,13 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
         if (d.dot(d) < reach * reach && p.seed.difference(v->appearance) < .45)
           local.push_back(v);
       }
-      propose(at, fit(p.original, local, at, gate, false), fit(p.recent, local, at, gate, false));
+      propose(at, fit(anchor, local, at, gate, false), fit(p.recent, local, at, gate, false));
     };
     test(prior);
+    if (sixth(5) && options.peers == PeerPolicy::Search && cv::norm(p.memory.proposal) > 0) {
+      test(prior + p.memory.proposal);
+      p.memory.proposal = {};
+    }
     if (multi && (missing || fixed.score < .50 || p.evidence.groups < 2)) {
       for (const auto &h : p.memory.hypotheses)
         test(h.position + h.step);
@@ -317,7 +349,7 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
         if (std::none_of(p.memory.hypotheses.begin(), p.memory.hypotheses.end(),
                          [&](const auto &q) { return cv::norm(h.position - q.position) < .06; }))
           p.memory.hypotheses.push_back(h);
-        if (p.memory.hypotheses.size() == 3)
+        if (p.memory.hypotheses.size() == (sixth(4) ? 4u : 3u))
           break;
       }
       p.evidence.hypotheses = int(p.memory.hypotheses.size());
@@ -332,6 +364,15 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
     ev.bestCost = 1 - best.score;
     ev.alternateCost = 1 - runner;
     ev.ambiguous = runner > 0 && best.score - runner < .02;
+    if (sixth(4) && missing) {
+      ev.ambiguous |= runner > 0 && best.score - runner < .065;
+      ev.original = best.original.score;
+      ev.recovery = std::clamp(best.score - runner, 0., 1.);
+      if (options.recovery &&
+          (best.original.score < .48 + std::min(.15, gap * .16) || best.recent.score < .32 ||
+           best.original.pairs < 4 || (ev.views >= 2 && cv::norm(best.center - point) > .09)))
+        return 0;
+    }
     if (missing && options.recovery) {
       if (multi) {
         // With a longer gap require stronger identity evidence. Pending
@@ -389,7 +430,16 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
   }
   if (missing && options.recovery && (fixed.score < .29 || fixed.pairs < 3))
     return 0;
-  if (fixed.rotation && fixed.score > .58 && recent.score > .42) {
+  if (fixed.rotation && fixed.score > .58 && recent.score > .42 &&
+      (!sixth() ||
+       (!p.evidence.drift && !p.evidence.ambiguous && fixed.pairs >= 8 && fixed.residual < .017 &&
+        fixed.score > .67 && std::any_of(anchor.begin(), anchor.end(), [&](const Feature &f) {
+          return f.color.difference(anchor.front().color) > .025;
+        })))) {
+    if (sixth(2)) {
+      fixed.rotation = (*fixed.rotation) * p.memory.orientation;
+      p.evidence.rotationObserved = true;
+    }
     Vec omega;
     cv::Rodrigues(*fixed.rotation * m.rotation.t(), omega);
     m.angularVelocity = omega / dt;

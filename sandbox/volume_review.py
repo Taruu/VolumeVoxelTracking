@@ -68,13 +68,34 @@ def review(root, meta=None, chapters=None):
             "episodes": "Episodes",
             "failures": "Failures",
         }
+    diagnostic = list(meta) == ["diagnostic"]
+    if diagnostic and guarded:
+        links = {"trial_detail": "Trial details"}
     if placed and "v5" in modes:
         links["confidence_audit"] = "V5 confidence"
         if (root / "neighbor_proposals.csv").exists():
             links.update(pair_distances="Distances", neighbor_proposals="Neighbor test")
         if (root / "stages.csv").exists():
             links["stages"] = "Stages"
-    if "v5_6" in modes and guarded:
+    if "v6" in modes and guarded:
+        extras = {
+            "../gates": "V6 acceptance",
+            "../regressions": "Regression windows",
+            "standing_quality": "Standing support",
+            "../peers/policies": "Cooperation policies",
+            "../peers/effects": "Peer effects",
+            "../association/comparison": "Voxel association",
+        }
+        extras.update(
+            material="Material audit",
+            drift_events="Drift detection",
+            assists="Peer proposals",
+            confidence_audit="Confidence",
+            condition_summary="Motion and visibility",
+            profile="Stage timings",
+        )
+        links.update({k: v for k, v in extras.items() if (root / (k + ".csv")).is_file()})
+    elif "v5_6" in modes and guarded:
         links.update(cooperation="Shared positions", assists="Corrections")
         if placed:
             links.update(ablation="Voxel admission", trajectories="Marker changes")
@@ -123,6 +144,11 @@ def review(root, meta=None, chapters=None):
                 "tracks five first-frame surface voxels on the hip, knees and feet. Each reference stays on the selected material. Unavailable picks count as misses.",
             )
         )
+    if diagnostic:
+        page = page.replace("Tracking review", "Material diagnostics").replace(
+            "<b>B</b> tracks five independently placed regions at the hip, knees and feet.",
+            "These 40 additional trials have no named regions.",
+        )
     summary = ""
     if len(modes) > 1 and (root / "demo.mp4").exists() and (root / "chapters.csv").exists():
         with (root / "chapters.csv").open(newline="") as stream:
@@ -132,10 +158,14 @@ def review(root, meta=None, chapters=None):
             for mark in marks
         )
         summary = f'<select id="summary" aria-label="Summary chapter"><option value="">Jump to results</option>{options}</select>'
-        clip = next(
-            c
-            for c in chapters
-            if c["trial"] == ("placed / 05_02" if placed else "calibrated / 05_02")
+        clip = (
+            chapters[0]
+            if diagnostic
+            else next(
+                c
+                for c in chapters
+                if c["trial"] == ("placed / 05_02" if placed else "calibrated / 05_02")
+            )
         )
         subprocess.run(
             [
@@ -144,7 +174,7 @@ def review(root, meta=None, chapters=None):
                 "error",
                 "-y",
                 "-ss",
-                str(clip["start_s"] + (0.4 if placed else 2.4)),
+                str(clip["start_s"] + (0.4 if placed or diagnostic else 2.4)),
                 "-i",
                 root / "demo.mp4",
                 "-frames:v",
@@ -163,17 +193,20 @@ def review(root, meta=None, chapters=None):
     )
     if "v5_6" in modes:
         memory_guide = " Gold lines show accepted neighbor corrections. Links counts stable pairs. Assists counts corrected markers. New cells counts additions to local maps. V5.6 keeps V5 confidence before correction."
+    if "v6" in modes:
+        memory_guide = " Gold lines show V5.6 corrections. Blue lines show peer proposals in V6. Blue points contribute support and green rings mark insertions. V6 marks drift in gold and memory rollback in red. Cells is the mean map size. Candidates, admissions and rejections are totals across markers."
+    baseline_label = baseline.upper().replace("_6", ".6") if baseline else ""
     for label, content in {
         "default_mode": modes[-1],
         "baseline_mode": baseline or "",
         "summary": summary,
         "change": (
-            f'<label>Outcome <select id="change"><option value="">All</option><option value="better">All sets improved vs {baseline.upper()}</option><option value="worse">Any set worse vs {baseline.upper()}</option><option value="wrong">False recovery</option></select></label>'
+            f'<label>Outcome <select id="change"><option value="">All</option><option value="better">All sets improved vs {baseline_label}</option><option value="worse">Any set worse vs {baseline_label}</option><option value="wrong">False recovery</option></select></label>'
             if guarded
             else ""
         ),
         "guide": (
-            f"<p>Changes below A and B are percentage points versus {baseline.upper()}. Each one-second trace shows patch hits above region hits. False / rec. counts incorrect and total recovery events since the start of the chapter.{memory_guide}</p>"
+            f"<p>Changes below A and B are percentage points versus {baseline_label}. Each one-second trace shows patch hits above region hits. False / rec. counts incorrect and total recovery events since the start of the chapter.{memory_guide}</p>"
             if guarded
             else ""
         ),

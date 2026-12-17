@@ -62,6 +62,24 @@ void VolumeMarkers::cooperate(const Cloud &cloud, double time, double elapsed) {
       const Vec offset = markers[i].position - markers[j].position;
       const double distance = cv::norm(offset);
       const bool a = trusted(i), b = trusted(j);
+      if (sixth(5) && link.strength > 0 && distance > .04) {
+        const auto &x = markers[i], &y = markers[j];
+        const Vec relative = x.velocity - y.velocity;
+        const double radial = std::abs(relative.dot(offset)) / distance;
+        int shared = 0;
+        for (auto id : x.voxelIDs)
+          shared += std::find(y.voxelIDs.begin(), y.voxelIDs.end(), id) != y.voxelIDs.end();
+        const double overlap =
+            double(shared) / std::max<size_t>(1, std::min(x.voxelIDs.size(), y.voxelIDs.size()));
+        const double correlation = (.04 + x.velocity.dot(y.velocity)) /
+                                   (.04 + cv::norm(x.velocity) * cv::norm(y.velocity));
+        const double rigid = std::exp(-radial * 3. - .25 * cv::norm(relative));
+        if (a && b)
+          link.coherence =
+              .7 * link.coherence + .3 * rigid * (.75 + .25 * correlation) * (1. - overlap);
+        if (overlap > .4 || radial > 1.3)
+          link.strength = std::max(0., link.strength - 2.);
+      }
       if (elapsed > .5)
         link = {};
       if (a && b) {
@@ -81,7 +99,8 @@ void VolumeMarkers::cooperate(const Cloud &cloud, double time, double elapsed) {
         link.deviation += gain * (std::abs(error) - link.deviation);
         link.strength = std::min(8., link.strength + 1.);
       }
-      const bool active = link.strength >= 3 && link.deviation < .025;
+      const bool active = link.strength >= (sixth(5) ? 5 : 3) && link.deviation < .025 &&
+                          (!sixth(5) || link.coherence > .38);
       if (!a || !b)
         link.strength = std::max(0., link.strength - 4. * elapsed);
       if (!active)
@@ -109,8 +128,10 @@ void VolumeMarkers::cooperate(const Cloud &cloud, double time, double elapsed) {
     auto &p = patches[i];
     auto &m = markers[i];
     auto &ev = p.evidence;
-    if (ev.neighbors.empty())
+    if (ev.neighbors.empty()) {
+      p.memory.proposals = 0;
       continue;
+    }
     Vec shift = proposals[i] / double(ev.neighbors.size());
     const double length = cv::norm(shift);
     if (length < .001)
@@ -132,6 +153,28 @@ void VolumeMarkers::cooperate(const Cloud &cloud, double time, double elapsed) {
         original.score + .10 < ev.original)
       continue;
 
+    if (sixth(5)) {
+      if (options.peers == PeerPolicy::Search) {
+        p.memory.proposal = shift;
+        continue;
+      }
+      if (options.peers == PeerPolicy::Output) {
+        published[i].position = proposed;
+        published[i].voxelIDs.clear();
+        for (auto v : support)
+          published[i].voxelIDs.push_back(v->id);
+        ev.correction = shift;
+        continue;
+      }
+      auto &mem = p.memory;
+      if (cv::norm(shift - mem.priorProposal) > .016)
+        mem.proposals = 0;
+      mem.priorProposal = shift;
+      if (++mem.proposals < 3 || original.score < ev.original)
+        continue;
+      mem.proposals = 0;
+      mem.quarantine = 5;
+    }
     // Retain the independent velocity, confidence and templates. Rebase the
     // observed centroids and history to start the next update at the new point.
     m.position = proposed;

@@ -103,7 +103,25 @@ Vec VolumeMarkers::cameraMotion(Patch &p, Vec from, Vec predicted, const CameraR
       continue;
     int x = cvRound(prev[0]), y = cvRound(prev[1]);
     Vec prior = now - prev;
-    Flow f = search(a, b, x, y, prior[0], prior[1], 12);
+    double dx = prior[0], dy = prior[1];
+    if (sixth(6) && oldLevels[0].size() == previousViews.size() &&
+        (p.interrupted || std::hypot(dx, dy) > 9 || p.evidence.agreement < .45)) {
+      for (int k = 1; k >= 0; --k) {
+        int factor = 2 << k;
+        auto &old = oldLevels[k][j];
+        auto &nowLevel = levels[k][j];
+        if (old.empty() || nowLevel.empty())
+          continue;
+        auto coarse = search(old, nowLevel, cvRound(prev[0] / factor), cvRound(prev[1] / factor),
+                             dx / factor, dy / factor, k ? 7 : 4);
+        if (coarse.quality > .22 &&
+            std::hypot(coarse.dx * factor - dx, coarse.dy * factor - dy) < 22) {
+          dx = coarse.dx * factor;
+          dy = coarse.dy * factor;
+        }
+      }
+    }
+    Flow f = search(a, b, x, y, dx, dy, 12);
     if (f.quality < .18)
       continue;
     Flow back = search(b, a, x + cvRound(f.dx), y + cvRound(f.dy), -f.dx, -f.dy, 4);
@@ -133,6 +151,12 @@ Vec VolumeMarkers::cameraMotion(Patch &p, Vec from, Vec predicted, const CameraR
     }
     if (count < 2)
       return {};
+    if (sixth(6)) {
+      Vec eig;
+      cv::eigen(A - Mat::eye() * .12, eig);
+      if (eig[0] <= 0 || eig[2] < eig[0] * .00015)
+        return {};
+    }
     delta = A.inv(cv::DECOMP_CHOLESKY) * rhs;
     if (pass)
       p.evidence.views = count;

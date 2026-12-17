@@ -4,7 +4,19 @@
 
 [V4 results and surface placement](volume-v4.md) · [V2 comparison and reproducible protocol](volume-v2.md) · [V1 baseline](volume-markers.md) · [Requirements and data](requirements.md) · [Original voxel tests](voxel-benchmark.md)
 
-## V5.6 status and next experiment
+## V6 status
+
+The [V6 study](volume-v6.md) separates identity loss, visibility, admission errors and false recovery. Compare both marker sets equally. Protect material memory before applying stronger prediction or peer rules. Keep experiments isolated from the default tracker until the promotion criteria pass.
+
+V6 passed 29 of 39 checks. Its automatic movement accuracy reached 72.60% and its named accuracy reached 76.38%. Calibrated and stress named accuracy regressed by more than two points. The next experiments should proceed in this order.
+
+1. Isolate standing height trimming from seed selection on the 101 paired calibrated recordings. Track the left foot through transition and action. Preserve the 38_03 rejection.
+2. Separate reliable and unreliable learning. Report errors per bound update and correct updates retained. Check the drift detector on slow motion, knees and contact before changing its thresholds.
+3. Examine the candidates rejected after 300 ms of occlusion, including hidden_300. Require correct returns alongside a lower false return rate.
+4. Test rotation observability and voxel motion together on the prism, drum and contact sequences. Keep an unchanged reconstruction control. Investigate empty fresh clouds separately on 104_10.
+5. Repeat the persistent peer experiment and held-out confidence fit on all suites before considering either for promotion. Profile noisy frame decoding separately.
+
+## V5.6 history
 
 [Five V5 stages](volume-v5.md) now cover private local maps, robust translation from spatial groups, competing motion hypotheses, multi-view correspondence and confidence calibration. Camera support produced the largest movement gain. Investigate false returns and lost samples before changing the default.
 

@@ -84,7 +84,7 @@ class Volumes(unittest.TestCase):
         ]
         m = track_metrics(series)
         self.assertEqual(m["first_failure_frame"], 13)
-        self.assertEqual(m["recovery_s"], 4 / FPS)
+        self.assertEqual(m["recovery_s"], 6 / FPS)
         markers = [
             dict(support_ids=ids, voxel_count=len(ids))
             for ids in ([1, 2], [2, 3], [], [], [], [1, 2])

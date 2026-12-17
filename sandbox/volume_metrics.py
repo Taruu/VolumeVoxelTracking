@@ -16,14 +16,13 @@ def band(speed):
     return BANDS[sum(speed >= x for x in (0.5, 1.5, 3))]
 
 
-def overlap(markers, i):
+def overlap(markers, i, cross=False):
     a = set(markers[i]["support_ids"])
-    start = i // 5 * 5
     return max(
         (
             len(a.intersection(m["support_ids"])) / min(len(a), m["voxel_count"])
-            for j, m in enumerate(markers[start : start + 5], start)
-            if i != j and a and m["voxel_count"]
+            for j, m in enumerate(markers)
+            if (j // 5 != i // 5) == cross and i != j and a and m["voxel_count"]
         ),
         default=0.0,
     )
@@ -65,8 +64,10 @@ def track_metrics(samples):
     return dict(
         first_failure_frame=None if first is None else samples[first]["frame"],
         first_failure_s=None if first is None else first / FPS,
-        recovery_s=None if recovery is None else (recovery + 3) / FPS,
+        recovery_s=None if recovery is None else (recovery + 5) / FPS,
         final_drift_cm=drift[-1] if drift else None,
+        accumulated_step_error_cm=sum(s.get("step_error_cm") or 0 for s in samples),
+        measured_steps=sum(s.get("step_error_cm") is not None for s in samples),
         max_drift_cm=max(drift, default=None),
         hits=sum(x["hit"] for x in samples),
         samples=len(samples),

@@ -12,7 +12,8 @@ Vec bounded(Vec v, double limit) { return v * (limit / std::max(limit, cv::norm(
 // Retain unseen cells for occlusions and retire weak ones first at capacity.
 void VolumeMarkers::remember(Patch &p, const Cloud &cloud, Vec point, double time) {
   auto &map = p.memory.cells;
-  map.reserve(capacity);
+  const auto maxCells = sixth() ? 96u : capacity;
+  map.reserve(maxCells);
   auto insert = [&](Feature f) {
     auto old =
         std::find_if(map.begin(), map.end(), [&](const Cell &c) { return c.material.id == f.id; });
@@ -35,9 +36,11 @@ void VolumeMarkers::remember(Patch &p, const Cloud &cloud, Vec point, double tim
       return;
     }
     Cell candidate{f, {}, .5, time, 1};
-    if (map.size() < capacity) {
+    if (map.size() < maxCells) {
       map.push_back(candidate);
       ++p.evidence.admitted;
+      if (sixth())
+        p.evidence.learned.push_back(f.id);
     } else {
       auto value = [&](const Cell &c) {
         return c.reliability / (1 + 5 * (time - c.last)) +
@@ -49,6 +52,8 @@ void VolumeMarkers::remember(Patch &p, const Cloud &cloud, Vec point, double tim
       if (value(*weakest) < value(candidate)) {
         *weakest = candidate;
         ++p.evidence.admitted;
+        if (sixth())
+          p.evidence.learned.push_back(f.id);
       }
     }
   };
@@ -79,11 +84,14 @@ Vec VolumeMarkers::localMotion(Patch &p, const Cloud &cloud, Vec point, double t
   std::array<Vote, 8> votes{};
   Cloud near;
   double reach = p.radius + .18;
-  for (auto v : cloud) {
-    Vec d = v->position - point;
-    if (d.dot(d) < reach * reach)
-      near.push_back(v);
-  }
+  if (sixth())
+    near = neighborhood(point, reach);
+  else
+    for (auto v : cloud) {
+      Vec d = v->position - point;
+      if (d.dot(d) < reach * reach)
+        near.push_back(v);
+    }
   std::vector<uint64_t> used;
   used.reserve(capacity);
   for (auto &c : p.memory.cells) {
@@ -123,6 +131,23 @@ Vec VolumeMarkers::localMotion(Patch &p, const Cloud &cloud, Vec point, double t
   for (int axis = 0; axis < 3; ++axis) {
     std::sort(shifts.begin(), shifts.end(), [&](Vec a, Vec b) { return a[axis] < b[axis]; });
     median[axis] = .5 * (shifts[(shifts.size() - 1) / 2][axis] + shifts[shifts.size() / 2][axis]);
+  }
+  if (sixth(2)) {
+    // Select a coherent displacement cluster. Weight proximity to the
+    // independent prediction so an adjacent surface cannot win on density.
+    double best = -1;
+    auto center = median;
+    for (auto h : shifts) {
+      double score = 0;
+      for (auto s : shifts)
+        score += std::max(0., 1. - cv::norm(s - h) / .04);
+      score /= 1. + cv::norm(h) * 8;
+      if (score > best) {
+        best = score;
+        center = h;
+      }
+    }
+    median = center;
   }
   Vec correction{};
   int count = 0;

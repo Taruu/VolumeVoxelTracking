@@ -4,7 +4,7 @@ Track independent virtual markers on moving 3D surfaces using a local C++20 CPU 
 
 **Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. V5 gives each marker its own local map, checks motion across cameras and estimates the probability of a measured 10 cm hit. A separate movement test places the hip, knees and feet directly on visible voxels in the first recorded pose. The articulated body solver remains a separate experiment.
 
-[Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5.6 cooperative tracking](docs/volume-v56.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
+[V6 material experiments](docs/volume-v6.md) · [Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5.6 cooperative tracking](docs/volume-v56.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
 
 ## Build on Linux
 
@@ -71,6 +71,14 @@ Use `--list` to inspect work before running, `--cases` to select exact case name
 ## Independent virtual volume trackers
 
 Include [vvt/volume.hpp](core/include/vvt/volume.hpp) and call `VolumeMarkers::update(time, engine.snapshot())` after processing each camera set. Construct a new marker set for each sequence. Automatic patches and user-specified offsets move independently. V1 remains the default. V2 estimates positions and confirms recovery over three observations. V3 provides an experimental rotation estimate whose reliability depends on surface detail.
+
+[V6](docs/volume-v6.md) adds protected memory, rotation-aware registration, longer recovery confirmation and peer-assisted search. Use `VolumeMode::V6` and pass synchronized views to `update(time, snapshot, &rig, &frames)`. The 369-trial comparison covers 228 standard trials, 101 first-frame placements and 40 additional diagnostics. The calibrated named markers regressed against V5.6, so V6 stays opt-in.
+
+```sh
+bash scripts/volume-v6.sh runs/volume-v6
+```
+
+Open `results/review.html`, `surface/review.html` and `results/extra/review.html` in the output directory. Each page links to a chaptered comparison and its audit tables. Use the root `gates.csv` for promotion decisions.
 
 [V5.6](docs/volume-v56.md) adds two experimental features. Each tracker checks new voxels against its own material history. Trackers can also exchange trusted positions and learn temporary distance ranges from motion. On 96 first-pose CMU movement tests both sets improved over V5. The three chair interactions exposed regressions at the hip and knees. V1 remains the default.
 

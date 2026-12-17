@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .common import ROOT, read, save
+from .common import ROOT, read, save, digest
 from .runner import fingerprint
 from .sphere_compute import device
 from .sphere_bench import write_table
@@ -19,12 +19,16 @@ MODES = ("v1", "v2", "v3")
 GUARDED = ("v1", "v2", "v4")
 MEMORY = ("v1", "v4", "v5")
 COOPERATIVE = ("v1", "v5", "v5_6")
+MATERIAL = ("v1", "v5_6", "v6")
+POLICIES = ("v6_independent", "v6", "v6_output", "v6_persistent")
 LINK_TEST = COOPERATIVE + ("v5_local",)
 STAGES = MEMORY + ("v5_1", "v5_2", "v5_3", "v5_4")
 SUITES = ("original", "calibrated", "stress")
 
 
 def compared_modes(root):
+    if any((root / s / "v6/manifest.json").is_file() for s in ("original", "placed", "diagnostic")):
+        return MATERIAL
     if any((root / s / "v5_6/manifest.json").is_file() for s in ("original", "placed")):
         return COOPERATIVE
     if any((root / s / "v5/manifest.json").is_file() for s in ("original", "placed")):
@@ -83,6 +87,8 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
         "stages": STAGES,
         "cooperative": COOPERATIVE,
         "links": LINK_TEST,
+        "material": MATERIAL,
+        "policies": POLICIES,
     }
     shared = mode in comparisons
     modes = comparisons.get(mode, (mode,))
@@ -104,6 +110,8 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
                     raise ValueError(f"Different {key} for timing repeat")
         elif (out / "manifest.json").exists():
             raise ValueError(f"Choose fresh output {out}")
+    checkpoints = root / ".checkpoints"
+    checkpoints.mkdir(exist_ok=True)
     times = []
     with TemporaryDirectory(dir=root) as tmp:
         tmp = Path(tmp)
@@ -122,8 +130,22 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
             key = f"{record['family']}-{cfg['volume_markers']['standing_frames']}-{repeat}.json"
             if placements is not None:
                 cfg["volume_markers"] = placements[name] | dict(mode=mode, recovery=recovery)
-                key = f"{name}-initial.json"
+                key = f"{name}-initial-{repeat}.json" if repeat else f"{name}-initial.json"
+            if record.get("perturbation"):
+                cfg["voxel_perturbation"] = record["perturbation"]
+                key = f"{name}-{repeat}.json"
             save(root / key, cfg)
+            identity = digest([info, cfg, name, repeat])
+            checkpoint = checkpoints / f"{identity}.json"
+            if checkpoint.exists():
+                saved = read(checkpoint)
+                for k, trial in saved["trials"].items():
+                    if fingerprint(dirs[k] / name / "predictions.jsonl") != trial["predictions"]:
+                        raise ValueError(f"{name} changed checkpoint")
+                    records[k]["trials"][name] = trial
+                times.extend(saved["times"])
+                continue
+            offset = len(times)
             log = tmp / "predictions.jsonl"
             cmd = [binary, public, root / key, "persistent", log]
             if not repeat:
@@ -180,6 +202,10 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
                         display=fingerprint(work / "display.npz"),
                         frames=fingerprint(work / "frames.json"),
                     )
+            partial = checkpoint.with_suffix(".partial")
+            snapshot = {} if repeat else {k: rec["trials"][name] for k, rec in records.items()}
+            save(partial, dict(times=times[offset:], trials=snapshot))
+            partial.replace(checkpoint)
             print(suite, repeat, idx, name, flush=True)
     if fingerprint(binary) != info["binary"]:
         raise ValueError("Build changed")
@@ -193,7 +219,7 @@ def replay(source, root, binary, suite, mode, repeat=0, recovery=True, placement
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate", choices=("v3", "v4", "v5", "v5_6"), default="v3")
+    parser.add_argument("--candidate", choices=("v3", "v4", "v5", "v5_6", "v6"), default="v3")
     parser.add_argument("--passes", type=int, choices=(1, 3), default=3)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--original", type=Path, default=ROOT / "runs/voxel-v1")
@@ -214,9 +240,13 @@ def main():
                 ):
                     raise ValueError(f"{suite}: incompatible cached comparison")
                 continue
-            mode = {"v3": "all", "v4": "compare", "v5": "memory", "v5_6": "cooperative"}[
-                args.candidate
-            ]
+            mode = {
+                "v3": "all",
+                "v4": "compare",
+                "v5": "memory",
+                "v5_6": "cooperative",
+                "v6": "material",
+            }[args.candidate]
             replay(getattr(args, suite), root, args.binary, suite, mode, repeat)
 
 

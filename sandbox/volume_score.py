@@ -19,6 +19,7 @@ from .voxel_body import exact_frames
 from .voxel_metrics import Geometry, SURFACE, percent, reference as surface
 from .voxel_scenes import FPS, INTERACTIONS, START
 from .volume_inputs import phase, names as trial_names, CONTROLS, STAND
+from .volume_identity import annotate, annotate_marker, material_quality
 from .volume_metrics import diagnostics, extra, identity, overlap, angle
 
 STAGES = (
@@ -117,6 +118,15 @@ def score_case(task):
             raise ValueError("Surface picks must be made once on the first action frame")
         picks = [r["voxel_id"] for r in cfg["regions"]]
     previous = [None] * len(roles)
+    prior_material = [None] * len(roles)
+    onset = [None] * len(roles)
+    path_error = [0.0] * len(roles)
+    regions = []
+    if not solid and "material" in pred[START]["volume_markers"][0]:
+        config_path = root / hashes["config"]
+        if not config_path.exists():
+            config_path = root.parent / hashes["config"]
+        regions = read(config_path)["volume_markers"]["regions"]
     with np.load(source / name / "display.npz") as archive:
         for i, (r, f, v) in enumerate(zip(pred[START:], truth[START:], volume, strict=True), START):
             markers = r["volume_markers"]
@@ -159,7 +169,11 @@ def score_case(task):
             targets = [follow(a, geom) for a in anchors]
             if not solid and picks is None:
                 targets.extend(reference(f, LOWER))
-            fresh = set(archive[str(i)][:, 0])
+            raw = archive[str(i)]
+            fresh = set(raw[:, 0])
+            annotations = (
+                annotate(data, cameras, i, geom, raw) if "material" in markers[0] else None
+            )
             if len(fresh) != v["fresh"]:
                 raise ValueError(f"{name}: changed cloud at {i}")
             segment = phase(i, action)
@@ -212,6 +226,14 @@ def score_case(task):
                     rotation_valid=marker["rotation_valid"],
                     recovered=marker.get("recovered", False),
                     overlap=overlap(markers, j),
+                    cross_overlap=overlap(markers, j, True),
+                    outcome="unbound"
+                    if target is None
+                    else "hit"
+                    if stats["hit"]
+                    else "wrong"
+                    if stats["measured"]
+                    else marker["state"],
                     switch=match is not None and match != identities[j],
                 )
                 if "evidence" in marker:
@@ -229,12 +251,45 @@ def score_case(task):
                 if "memory" in marker:
                     memory = marker["memory"]
                     if (
-                        memory["cells"] > 48
-                        or memory["hypotheses"] > 3
+                        memory["cells"] > (96 if annotations else 48)
+                        or memory["hypotheses"] > (4 if annotations else 3)
                         or (memory["drift"] and stats["template_updated"])
                     ):
                         raise ValueError(f"{name} unsafe memory at {i}")
                     stats.update(memory)
+                if annotations:
+                    allowed = {part} if part is not None else set()
+                    if not solid and picks is None and role.endswith("knee"):
+                        allowed.add(labels.index(role.replace("knee", "shin")))
+                    radius = 0.09 if j < 5 else regions[j - 5]["radius"] + 0.04
+                    stats.update(
+                        annotate_marker(
+                            marker, marker["material"], annotations, target, part, allowed, radius
+                        )
+                    )
+                    dominant = stats["dominant_part"]
+                    stats["material_switch"] = (
+                        dominant is not None
+                        and prior_material[j] is not None
+                        and dominant != prior_material[j]
+                    )
+                    if dominant is not None:
+                        prior_material[j] = dominant
+                    if i == start_i:
+                        path_error[j] = 0.0
+                        onset[j] = None
+                    elif stats["step_error_cm"] is not None:
+                        path_error[j] += stats["step_error_cm"]
+                    stats["accumulated_step_error_cm"] = path_error[j]
+                    wrong = stats["outcome"] == "wrong"
+                    if not wrong:
+                        onset[j] = None
+                    if wrong and onset[j] is None:
+                        onset[j] = i
+                    stats["detection_s"] = None
+                    if wrong and onset[j] >= 0 and stats["drift"]:
+                        stats["detection_s"] = (i - onset[j]) / FPS
+                        onset[j] = -1
                 if "cooperation" in marker:
                     interaction = marker["cooperation"]
                     peers = interaction["neighbors"]
@@ -342,6 +397,7 @@ def quality(samples):
     return (
         result
         | extra(samples)
+        | material_quality(samples)
         | dict(
             hits=sum(s["hit"] for s in samples),
             unbound=sum(not s["bound"] for s in samples),

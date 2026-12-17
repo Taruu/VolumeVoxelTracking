@@ -90,6 +90,15 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
         "| Suite | Mode | Trials | Patches | Body regions | Last ½ s patches | Last ½ s regions |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
     ]
+    if "v6" in groups["original", "all"] and (root.parent / "gates.csv").exists():
+        checks = list(rows(root.parent / "gates.csv"))
+        passed = sum(r["passed"] == "True" for r in checks)
+        text[4:4] = [
+            f"**V6 promotion checks** — {passed} of {len(checks)} passed. "
+            "The calibrated ranking below applies the historical V1 accuracy test only. "
+            "See [all acceptance checks](../gates.csv) and [the ranking by suite](../ranking.csv).",
+            "",
+        ]
     for suite, group in (
         ("original", "all"),
         ("original", "cmu"),
@@ -164,7 +173,7 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
                 f"With expanded recovery and confirmation disabled, {candidate.upper().replace('_6', '.6')} measured {result[SCORES[0]]:.2f}% of patches and {result[SCORES[1]]:.2f}% of regions within 10 cm. The recovery control contributes accuracy only.",
             ]
         )
-    if candidate in ("v4", "v5", "v5_6"):
+    if candidate in ("v4", "v5", "v5_6", "v6"):
         text.extend(
             [
                 "",
@@ -222,8 +231,10 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
             "",
             "[Full failure list](failures.csv) · [Trial selector](review.html) · [Matched stress pairs](controls.csv)",
             "",
-            f"{candidate.upper().replace('_6', '.6')} estimates position only. The comparison keeps the original marker selections."
-            if candidate in ("v4", "v5", "v5_6")
+            "V6 estimates rotation on observable patches. The comparison keeps the original marker selections."
+            if candidate == "v6"
+            else f"{candidate.upper().replace('_6', '.6')} estimates position only. The comparison keeps the original marker selections."
+            if candidate in ("v4", "v5", "v5_6", "v6")
             else "V3 rotation validity is an experimental estimate. The uniform cylinder has no observable axial reference. Its reported valid fraction is "
             + f"{cases['stress', 'v3', 'spin_uniform']['patch_rotation_valid_pct']:.2f}%.",
         ]
@@ -420,7 +431,7 @@ def reports(root, ablation=None, passes=3):
     if "v3" not in compared_modes(root):
         recovery_report(root, groups, offsets)
         noise_profile(root)
-    if "v5_6" in compared_modes(root):
+    if "v5_6" in compared_modes(root) and "v6" not in compared_modes(root):
         from .volume_cooperation import audit_links
 
         audit_links(root, offsets)
@@ -519,7 +530,9 @@ def cards(groups, times, drift_rows):
         "The stress set includes six long CMU windows. Rigid objects contribute only to the patch columns.",
         header,
         list(quality("stress", "all")),
-        f"{tracker.upper().replace('_6', '.6')} estimates position only. The uniform cylinder tests material drift when axial spin is ambiguous."
+        "V6 uses local rotation only with sufficient geometry and appearance evidence."
+        if tracker == "v6"
+        else f"{tracker.upper().replace('_6', '.6')} estimates position only. The uniform cylinder tests material drift when axial spin is ambiguous."
         if guarded
         else "Rotation is experimental. Uniform cylinders have no observable spin reference.",
         right="4 CAMERAS    /    30 Hz",

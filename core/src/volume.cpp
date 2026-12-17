@@ -1,5 +1,6 @@
 #include "vvt/volume.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <stdexcept>
 #include <unordered_map>
@@ -26,6 +27,8 @@ VolumeMarkers::VolumeMarkers(size_t count, std::vector<Selection> regions, Marke
     : options(config), selections(std::move(regions)), automatic(count),
       calibration(config.standingFrames ? CalibrationState::Collecting
                                         : CalibrationState::Disabled) {
+  if (config.experiment < 1 || config.experiment > 6)
+    throw std::invalid_argument("Invalid V6 experiment");
   if (config.stage < 1 || config.stage > 6)
     throw std::invalid_argument("V5 stage must be 1 through 6");
   if (!config.regionVoxels.empty() &&
@@ -39,7 +42,8 @@ VolumeMarkers::VolumeMarkers(size_t count, std::vector<Selection> regions, Marke
     if (!std::isfinite(cv::norm(s.center)) || !std::isfinite(s.radius) || s.radius <= 0)
       throw std::invalid_argument("Invalid volume selection");
   markers.resize(count + selections.size());
-  if (config.mode == VolumeMode::V5 && config.stage == 6 && config.cooperation) {
+  if ((config.mode == VolumeMode::V5 && config.stage == 6 && config.cooperation) ||
+      (sixth(5) && config.peers != PeerPolicy::Independent)) {
     links.resize(markers.size() * (markers.size() - 1) / 2);
     assistedUntil.resize(markers.size(), -INFINITY);
   }
@@ -130,8 +134,8 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
                                                          const std::vector<VoxelSnapshot> &snapshot,
                                                          const CameraRig *rig,
                                                          const FrameSet *frames) {
-  const bool memory = options.mode == VolumeMode::V5;
-  const bool admission = memory && options.stage == 6;
+  const bool memory = options.mode == VolumeMode::V5 || sixth();
+  const bool admission = (memory && options.stage == 6) || sixth();
   const bool cameras = memory && options.stage >= 4 && rig && frames;
   if (cameras && (frames->time != time || frames->frames.size() != rig->cameras.size()))
     throw std::invalid_argument("Mismatched marker views");
@@ -152,6 +156,14 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
       cloud.push_back(&v);
       byID.emplace(v.id, &v);
     }
+  if (sixth()) {
+    spatial = cloud;
+    std::sort(spatial.begin(), spatial.end(), [](auto a, auto b) {
+      return a->position[0] < b->position[0] || (a->position[0] == b->position[0] && a->id < b->id);
+    });
+    if (cameras && sixth(6))
+      pyramid(*frames);
+  }
   bool first = !initialized;
   if (first) {
     if (cloud.size() < minPoints) {
@@ -178,6 +190,7 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
       continue;
     patch.evidence = {};
     if (memory) {
+      patch.evidence.keyframes = int(patch.memory.references.size());
       patch.evidence.extent = patch.extent;
       patch.evidence.cells = int(patch.memory.cells.size());
       if (!first)
@@ -208,12 +221,20 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
                                 [&](const Vec &v) { return cv::norm(v - shift) <= .045; });
       if (agree >= minPoints && 2 * agree > int(shifts.size())) {
         patch.evidence.idMotion = shift;
-        step = .28 * step + .72 * cap(shift, .20);
+        patch.evidence.idAgreement = double(agree) / shifts.size();
+        if (sixth(3)) {
+          double w = .72 * patch.evidence.idAgreement /
+                     (1 + 8 * std::max(0., cv::norm(shift - step) - .04));
+          step = (1 - w) * step + w * cap(shift, .20);
+        } else
+          step = .28 * step + .72 * cap(shift, .20);
       }
     }
     if (enhanced && standing && i >= automatic)
       step = {};
     Vec point = m.position + step;
+    if (sixth(6) && !standing && cv::norm(m.velocity) > 1.5)
+      point += cap(patch.memory.acceleration * (.5 * dt * dt), .022);
     if (enhanced && patch.confirm > 0)
       point = patch.pending + (guarded ? patch.pendingStep : Vec{});
     const bool region = i >= automatic;
@@ -273,9 +294,21 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
           point += cameraMotion(patch, m.position, point, *rig, *frames);
       }
     }
+    if (sixth(6) && options.cameraRecovery && cameras && patch.interrupted && patch.confirm > 0)
+      point += cameraMotion(patch, patch.pending, point, *rig, *frames);
     double score = 1.;
     if (enhanced && !newSeed && !placing) {
+      auto begin = std::chrono::steady_clock::now();
       score = refine(i, cloud, point, dt, time - patch.last);
+      if (sixth()) {
+        double ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin)
+                .count();
+        if (patch.interrupted)
+          patch.evidence.recoveryMs = ms;
+        else
+          patch.evidence.registrationMs = ms;
+      }
     }
     Cloud support;
     Vec rgb{};
@@ -321,7 +354,9 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
           patch.confirm = 0;
         patch.pendingStep = patch.confirm ? delta : Vec{};
         patch.pending = point;
-        accepted = ++patch.confirm >= 3;
+        const int need = sixth(4) && time - patch.last > .30 ? 5 : 3;
+        accepted = ++patch.confirm >= need;
+        patch.evidence.recovery = std::min(1., double(patch.confirm) / need);
         patch.recovered = accepted;
       }
     }
@@ -336,22 +371,34 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
         m.voxelIDs.push_back(id);
       if (memory) {
         auto &mem = patch.memory;
-        mem.working = capture(support, point);
+        mem.working =
+            sixth() ? capture(spread(support, point, 48), point, 48) : capture(support, point);
         if (newSeed) {
           if (admission) {
             patch.seed = m.appearance;
-            confirmed(patch, cloud, point);
+            if (sixth()) {
+              verify(patch, cloud, point);
+              mem.references.push_back(mem.working);
+              mem.checkpointTime = time;
+              patch.evidence.keyframes = 1;
+              patch.evidence.materialState = MaterialState::Trusted;
+            } else
+              confirmed(patch, cloud, point);
           }
           remember(patch, cloud, point, time);
         } else {
-          const bool safe = !placing && !patch.recovered && !patch.evidence.ambiguous &&
-                            !patch.evidence.drift && score >= .57 && patch.evidence.original >= .45;
+          const bool safe = sixth() ? (!placing && protect(patch, m, point, score, time))
+                                    : !placing && !patch.recovered && !patch.evidence.ambiguous &&
+                                          !patch.evidence.drift && score >= .57 &&
+                                          patch.evidence.original >= .45;
           mem.consistent = safe ? mem.consistent + 1 : 0;
           Cloud verified, core;
           if (admission) {
-            if (patch.recovered || elapsed > .10 || patch.evidence.ambiguous)
+            if (patch.recovered || elapsed > .10 || patch.evidence.ambiguous) {
               mem.observed.clear();
-            verified = confirmed(patch, cloud, point);
+              mem.earlier.clear();
+            }
+            verified = sixth() ? verify(patch, cloud, point) : confirmed(patch, cloud, point);
             for (auto v : support)
               if (std::find(verified.begin(), verified.end(), v) != verified.end())
                 core.push_back(v);
@@ -359,7 +406,10 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
           }
           if (mem.consistent >= 3 && (!admission || core.size() >= minPoints)) {
             if (admission) {
-              mem.working = capture(core, point);
+              mem.working =
+                  sixth() ? capture(spread(core, point, 48), point, 48) : capture(core, point);
+              if (sixth())
+                checkpoint(patch, m, time);
               remember(patch, verified, point, time);
               rgb = {};
               painted = 0;
@@ -394,12 +444,18 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
       }
       patch.context = centroid(patch.extent);
       m.state = std::isfinite(patch.last) ? State::Tracking : State::Discovered;
+      Vec oldVelocity = m.velocity;
       if (m.state == State::Tracking)
         m.velocity =
             .4 * m.velocity +
             .6 * cap((point - m.position) / (patch.recovered ? time - patch.last : dt), 6.);
       if (placing)
         m.velocity = {};
+      if (sixth(6))
+        patch.memory.acceleration =
+            patch.recovered
+                ? Vec{}
+                : .65 * patch.memory.acceleration + .35 * cap((m.velocity - oldVelocity) / dt, 30.);
       m.position = point;
       m.confidence = std::min(1., patch.samples.size() / 12.);
       if (enhanced) {
@@ -419,6 +475,15 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
           patch.history.pop_front();
         if (memory && options.stage >= 5 && !newSeed && !placing)
           m.confidence = calibratedConfidence(patch, m.confidence);
+        if (sixth()) {
+          patch.evidence.measurement = m.confidence;
+          if (newSeed)
+            patch.evidence.identity = m.confidence;
+          if (patch.evidence.rotationObserved)
+            patch.memory.orientation = m.rotation;
+          else
+            m.rotation = patch.memory.orientation;
+        }
         patch.interrupted = false;
         patch.confirm = 0;
       }
@@ -427,19 +492,40 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
       patch.samples.clear();
       patch.memory.consistent = 0;
       patch.memory.observed.clear();
+      patch.memory.earlier.clear();
       patch.interrupted = true;
       m.rotation = priorRotation;
       m.rotationValid = false;
       m.angularVelocity = {};
       m.state = time - patch.last <= .20 ? State::Predicted : State::Lost;
+      if (sixth())
+        patch.evidence.materialState = patch.confirm                 ? MaterialState::Confirming
+                                       : m.state == State::Predicted ? MaterialState::Predicting
+                                                                     : MaterialState::Searching;
       if (m.state == State::Predicted)
         m.position += step;
       m.velocity *= .65;
       m.confidence = 0;
     }
   }
-  if (!links.empty() && !standing)
+  if (sixth(5) && options.peers == PeerPolicy::Output)
+    published = markers;
+  if (!links.empty() && !standing) {
+    auto before = std::chrono::steady_clock::now();
     cooperate(cloud, time, elapsed);
+    if (sixth())
+      for (auto &p : patches)
+        p.evidence.cooperationMs =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before)
+                .count() /
+            patches.size();
+  }
+  if (sixth(6)) {
+    if (cameras)
+      oldLevels.swap(levels);
+    else
+      oldLevels = {};
+  }
   if (cameras) {
     previousViews.resize(frames->frames.size());
     for (size_t j = 0; j < previousViews.size(); ++j)
@@ -452,6 +538,6 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
       ready &= patches[i].stable * 3 >= options.standingFrames * 2;
     calibration = ready ? CalibrationState::Accepted : CalibrationState::Rejected;
   }
-  return markers;
+  return sixth(5) && options.peers == PeerPolicy::Output ? published : markers;
 }
 } // namespace vvt

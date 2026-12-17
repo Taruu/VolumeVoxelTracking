@@ -166,7 +166,7 @@ def movie(root, jobs):
     summary = {k: next(g for g in m["groups"] if g["group"] == "all") for k, m in meta.items()}
     offsets = {("placed", c["trial"]): round(c["start_s"] * FPS) for c in base["chapters"]}
     recovery_report(root, {("placed", "all"): summary}, offsets, ("placed",))
-    if "v5_6" in compared_modes(root):
+    if "v5_6" in compared_modes(root) and "v6" not in compared_modes(root):
         from .volume_cooperation import audit_links
 
         audit_links(root, offsets)

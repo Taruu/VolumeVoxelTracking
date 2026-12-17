@@ -4,7 +4,9 @@
 #include <optional>
 
 namespace vvt {
-enum class VolumeMode { V1, V2, V3, V4, V5 };
+enum class VolumeMode { V1, V2, V3, V4, V5, V6 };
+enum class PeerPolicy { Independent, Search, Output, Persistent };
+enum class MaterialState { Trusted, Uncertain, Predicting, Searching, Confirming };
 enum class CalibrationState { Disabled, Collecting, Accepted, Rejected };
 struct MarkerOptions {
   VolumeMode mode = VolumeMode::V1;
@@ -15,6 +17,9 @@ struct MarkerOptions {
   // Cumulative V5 experiments: memory, local motion, recovery, cameras, calibration, cooperation.
   int stage = 5;
   bool cooperation = true; // Stage six ablation: keep voxel admission, disable links.
+  int experiment = 6;
+  PeerPolicy peers = PeerPolicy::Search;
+  bool cameraRecovery = true;
 };
 
 struct VolumeEvidence {
@@ -25,6 +30,12 @@ struct VolumeEvidence {
   int links = 0, provisional = 0, rejected = 0, admitted = 0;
   std::vector<uint64_t> neighbors;
   Vec correction{};
+  MaterialState materialState = MaterialState::Searching;
+  double idAgreement = 0, identity = 0, recovery = 0, measurement = 0, uncertainty = 1, trend = 0;
+  bool rollback = false, rotationObserved = false;
+  int keyframes = 0, candidates = 0;
+  std::vector<uint64_t> learned;
+  double registrationMs = 0, recoveryMs = 0, cooperationMs = 0;
   int cells = 0, groups = 0, hypotheses = 0, views = 0;
   double agreement = 0, original = 0, rawConfidence = 0, extent = 0, elapsed = 0;
 };
@@ -48,6 +59,11 @@ class VolumeMarkers {
     double reliability = .5, last = 0;
     int observations = 1;
   };
+  struct Checkpoint {
+    std::vector<Cell> cells;
+    Template recent;
+    Appearance color;
+  };
   struct Hypothesis {
     Vec position, step;
     double score;
@@ -55,7 +71,14 @@ class VolumeMarkers {
   };
   struct Memory {
     std::vector<Cell> cells;
-    Template working, observed;
+    Template working, observed, earlier;
+    std::vector<Template> references;
+    Checkpoint backup;
+    double suspicion = 0, checkpointTime = -INFINITY;
+    int quarantine = 0, streak = 0;
+    Vec acceleration{}, proposal{}, priorProposal{};
+    int proposals = 0;
+    Mat orientation = Mat::eye();
     std::vector<Hypothesis> hypotheses;
     int consistent = 0;
     double age = 0;
@@ -83,7 +106,7 @@ class VolumeMarkers {
     std::optional<Mat> rotation;
   };
   struct Link {
-    double distance = 0, deviation = 0, strength = 0;
+    double distance = 0, deviation = 0, strength = 0, coherence = 0;
   };
   std::vector<Link> links;
   std::vector<double> assistedUntil;
@@ -91,6 +114,18 @@ class VolumeMarkers {
   static Cloud confirmed(Patch &p, const Cloud &cloud, Vec point);
   void cooperate(const Cloud &cloud, double time, double elapsed);
   std::vector<cv::Mat> previousViews;
+  std::array<std::vector<cv::Mat>, 2> oldLevels, levels;
+  std::vector<VirtualTracker> published;
+  Cloud spatial;
+  Cloud neighborhood(Vec point, double radius) const;
+  static Cloud spread(const Cloud &cloud, Vec point, size_t count);
+  Cloud verify(Patch &p, const Cloud &cloud, Vec point);
+  bool protect(Patch &p, VirtualTracker &m, Vec point, double score, double time);
+  void checkpoint(Patch &p, VirtualTracker &m, double time);
+  void pyramid(const FrameSet &frames);
+  bool sixth(int stage = 1) const {
+    return options.mode == VolumeMode::V6 && options.experiment >= stage;
+  }
   void remember(Patch &p, const Cloud &cloud, Vec point, double time);
   Vec localMotion(Patch &p, const Cloud &cloud, Vec point, double time);
   Vec cameraMotion(Patch &p, Vec from, Vec predicted, const CameraRig &rig, const FrameSet &frames);
@@ -106,7 +141,7 @@ class VolumeMarkers {
   CalibrationState calibration;
   void initialize(const Cloud &cloud);
   bool calibrate(const Cloud &cloud);
-  static Template capture(const Cloud &cloud, Vec point);
+  static Template capture(const Cloud &cloud, Vec point, size_t capacity = 16);
   static Fit fit(const Template &model, const Cloud &cloud, Vec point, double gate, bool rotate);
   double refine(size_t i, const Cloud &cloud, Vec &point, double dt, double gap);
 

@@ -45,6 +45,7 @@ struct TrackingConfig {
   bool icp = false;
   std::vector<Selection> selections;
   int workers = 0; // 0 auto, 1 serial, 2 split stereo pairs. Includes caller.
+  bool localAssociation = false;
 };
 enum class State { Discovered, Tracking, Predicted, Lost };
 // Camera-derived, low precision RGB. Invalid means no chroma was supplied.
@@ -88,6 +89,7 @@ struct Diagnostics {
       tiles = 0, skipped = 0;
   uint64_t matchPixels = 0, candidates = 0;
   int pairWorkers = 1;
+  int mutual = 0, contested = 0, appearanceRejected = 0, outsideGate = 0;
 };
 struct TrackingResult {
   std::vector<VirtualTracker> trackers;

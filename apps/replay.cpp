@@ -71,6 +71,7 @@ TrackingConfig config(const json &c, std::string name) {
   cfg.minDepth = c.at("min_depth");
   cfg.maxDepth = c.at("max_depth");
   cfg.radius = c.at("radius");
+  cfg.localAssociation = c.value("local_association", false);
   cfg.samples = c.at("samples");
   cfg.coast = c.at("coast");
   cfg.icp = c.at("icp");
@@ -108,6 +109,7 @@ int main(int argc, char **argv) try {
   TrackingEngine engine(rig, config(settings, argv[3]));
   std::vector<VolumeMarkers> markers;
   std::vector<std::string> versions;
+  const int perturb = settings.value("voxel_perturbation", 0);
   const bool timingOnly = settings.value("timing_only", false);
   const int order = settings.value("measurement_order", 0);
   if (settings.contains("volume_markers")) {
@@ -119,7 +121,11 @@ int main(int argc, char **argv) try {
     for (auto &s : vol.at("regions"))
       regions.push_back({placed ? Vec{} : vec(s.at("offset")), s.at("radius")});
     std::string mode = vol.value("mode", "v1");
-    if (mode == "cooperative" || mode == "links") {
+    if (mode == "material")
+      versions = {"v1", "v5_6", "v6"};
+    else if (mode == "policies")
+      versions = {"v6_independent", "v6", "v6_output", "v6_persistent"};
+    else if (mode == "cooperative" || mode == "links") {
       versions = {"v1", "v5", "v5_6"};
       if (mode == "links")
         versions.push_back("v5_local");
@@ -144,6 +150,11 @@ int main(int argc, char **argv) try {
         algorithm = VolumeMode::V3;
       else if (version == "v4" || version == "v4_raw")
         algorithm = VolumeMode::V4;
+      else if (version == "v6" || version == "v6_output" || version == "v6_persistent" ||
+               version == "v6_independent" ||
+               (version.size() == 4 && version.starts_with("v6_") && version[3] >= '1' &&
+                version[3] <= '6'))
+        algorithm = VolumeMode::V6;
       else if (version == "v5" || version == "v5_1" || version == "v5_2" || version == "v5_3" ||
                version == "v5_4" || version == "v5_6" || version == "v5_local")
         algorithm = VolumeMode::V5;
@@ -151,6 +162,14 @@ int main(int argc, char **argv) try {
         throw std::invalid_argument("Unknown volume mode");
       MarkerOptions options{algorithm, vol.value("standing_frames", 0),
                             version != "v4_raw" && vol.value("recovery", true)};
+      if (algorithm == VolumeMode::V6) {
+        options.experiment = version.size() == 4 ? version.back() - '0' : 6;
+        options.peers = version == "v6_output"        ? PeerPolicy::Output
+                        : version == "v6_persistent"  ? PeerPolicy::Persistent
+                        : version == "v6_independent" ? PeerPolicy::Independent
+                                                      : PeerPolicy::Search;
+        options.cameraRecovery = vol.value("camera_recovery", true);
+      }
       if (algorithm == VolumeMode::V5)
         options.stage = version.size() == 4 ? version.back() - '0' : 5;
       if (version == "v5_local") {
@@ -245,9 +264,22 @@ int main(int argc, char **argv) try {
       auto before = std::clock();
       auto stamp = Clock::now();
       static const std::vector<VirtualTracker> empty;
-      auto &pts = (i < settings.at("volume_markers").value("start_frame", 0))
-                      ? empty
-                      : markers[k].update(frames.time, engine.snapshot(), &rig, &frames);
+      const auto &pts = [&]() -> const std::vector<VirtualTracker> & {
+        if (i < settings.at("volume_markers").value("start_frame", 0))
+          return empty;
+        auto cloud = engine.snapshot();
+        if (perturb && i >= 36 && i < 72) {
+          if (perturb <= 2) {
+            for (auto &v : cloud)
+              if (perturb == 1 || v.id % 2 == 0)
+                v.id += uint64_t(i / 6) << 40;
+          } else {
+            std::erase_if(cloud,
+                          [&](auto &v) { return perturb == 3 ? v.id % 2 == 0 : v.id % 4 != 0; });
+          }
+        }
+        return markers[k].update(frames.time, cloud, &rig, &frames);
+      }();
       measured[k] = {&pts, elapsed(stamp), (std::clock() - before) * 1000. / CLOCKS_PER_SEC};
     }
     const auto *anchors =
@@ -288,6 +320,11 @@ int main(int argc, char **argv) try {
                 {"skipped", d.skipped},
                 {"match_pixels", d.matchPixels},
                 {"candidates", d.candidates}};
+    if (settings.value("local_association", false))
+      row["association"] = {{"mutual", d.mutual},
+                            {"contested", d.contested},
+                            {"appearance", d.appearanceRejected},
+                            {"gate", d.outsideGate}};
     for (size_t j = 0; j < markers.size(); ++j) {
       auto &entry = markers.size() == 1 ? row : row["variants"][versions[j]];
       const auto &measurement = measured[j];
@@ -306,15 +343,23 @@ int main(int argc, char **argv) try {
       entry["volume_markers"] = json::array();
       for (const auto &v : *measurement.points) {
         json marker = serialize(v);
-        marker["support_ids"] = v.voxelIDs;
+        auto actual = [&](auto ids) {
+          if (perturb)
+            for (auto &id : ids)
+              id &= (uint64_t(1) << 40) - 1;
+          return ids;
+        };
+        marker["support_ids"] = actual(v.voxelIDs);
+        const bool material = versions[j].starts_with("v6");
         marker["recovered"] = markers[j].recovered(v.id - 1);
-        if (versions[j] == "v4" || versions[j] == "v4_raw" || versions[j].starts_with("v5")) {
+        if (versions[j] == "v4" || versions[j] == "v4_raw" || versions[j].starts_with("v5") ||
+            material) {
           const auto &ev = markers[j].evidence(v.id - 1);
           marker["evidence"] = {
               {"id_motion", array(ev.idMotion)}, {"centroid_motion", array(ev.centroidMotion)},
               {"best_cost", ev.bestCost},        {"alternate_cost", ev.alternateCost},
               {"ambiguous", ev.ambiguous},       {"updated", ev.updated}};
-          if (versions[j].starts_with("v5")) {
+          if (versions[j].starts_with("v5") || material) {
             marker["memory"] = {
                 {"cells", ev.cells},           {"groups", ev.groups},
                 {"agreement", ev.agreement},   {"drift", ev.drift},
@@ -322,7 +367,24 @@ int main(int argc, char **argv) try {
                 {"views", ev.views},           {"raw_confidence", ev.rawConfidence},
                 {"extent", ev.extent},         {"estimated_speed", cv::norm(v.velocity)},
                 {"elapsed", ev.elapsed}};
-            if (versions[j] == "v5_6" || versions[j] == "v5_local")
+            if (material) {
+              static const char *names[] = {"trusted", "uncertain", "predicting", "searching",
+                                            "confirming"};
+              marker["material"] = {{"mode", names[int(ev.materialState)]},
+                                    {"measurement", ev.measurement},
+                                    {"identity", ev.identity},
+                                    {"recovery", ev.recovery},
+                                    {"registration_error_m", ev.uncertainty},
+                                    {"trend", ev.trend},
+                                    {"rollback", ev.rollback},
+                                    {"keyframes", ev.keyframes},
+                                    {"candidates", ev.candidates},
+                                    {"learned", actual(ev.learned)},
+                                    {"registration_ms", ev.registrationMs},
+                                    {"recovery_ms", ev.recoveryMs},
+                                    {"cooperation_ms", ev.cooperationMs}};
+            }
+            if (material || versions[j] == "v5_6" || versions[j] == "v5_local")
               marker["cooperation"] = {
                   {"links", ev.links},         {"provisional", ev.provisional},
                   {"rejected", ev.rejected},   {"admitted", ev.admitted},

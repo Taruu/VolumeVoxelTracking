@@ -9,6 +9,12 @@ The project tracks motion in a reconstructed 3D volume on a local CPU. The match
 - Keep the measured replay separate from ground-truth scoring and video encoding. Report marker, engine, decode and total wall time, process CPU use, peak memory and missed 30 Hz deadlines. Hardware capture, synchronization and VR delivery are future integration work.
 - Score the same fixed windows even when tracking fails. Keep predicted, lost and unbound markers in the denominator. Preserve the original material reference through occlusions. See [scoring details](volume-markers.md).
 
+## V6 comparison requirements
+
+The [V6 experiments](volume-v6.md) use the existing toolchain. Pass the original grayscale camera frames to enable image correspondence. Missing views must be empty and available views must share the rig dimensions and timestamp. V6 uses the original image, half resolution and quarter resolution. Orientation is meaningful only on frames with a valid rotation flag.
+
+The 40 extra trials use deterministic synthetic primitives, textures, motion and camera faults. They require no new motion downloads. The 101 movement tests reuse the original camera inputs. Keep the 228 standard, 101 movement and 40 diagnostic trials separate when reporting accuracy. Use the same binary and logical CPUs across all three timed passes and defer video rendering until the measurements finish. Leave additional space for lossless camera streams, per-marker CSVs and three sets of 1080p video segments.
+
 ## Build and runtime
 
 Use the [Linux installation commands](../README.md#build-on-linux) from the repository root. The following versions describe the tested setup. The Python package ranges are in [requirements.txt](../requirements.txt). Native libraries are installed separately.

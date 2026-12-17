@@ -41,6 +41,10 @@ CONTROLS = ["clean_touch", "clean_split", "spin_clean"]
 
 
 def names(suite):
+    if suite == "diagnostic":
+        from .volume_diagnostic import CASES
+
+        return list(CASES)
     if suite == "original":
         return plan()
     if suite == "calibrated":
@@ -208,6 +212,10 @@ def prep(task):
                 if {p.name: fingerprint(p) for p in public.iterdir()} != original["sha256_inputs"]:
                     raise ValueError(f"{name} changed footage")
                 record = prefix(stage, original, public)
+            elif suite == "diagnostic":
+                from .volume_diagnostic import diagnostic
+
+                record = diagnostic(stage, name, source)
             else:
                 from .volume_stress import stress
 
@@ -250,7 +258,9 @@ def build(source, root, suite, binary, jobs):
         [
             fingerprint(source / "manifest.json"),
             fingerprint(Path(__file__)),
-            fingerprint(Path(__file__).with_name("volume_stress.py")) if suite == "stress" else "",
+            fingerprint(Path(__file__).with_name(f"volume_{suite}.py"))
+            if suite in ("stress", "diagnostic")
+            else "",
         ]
     )
     save(root / "tracking.json", original["tracking"])
@@ -274,7 +284,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=ROOT / "runs/voxel-v1")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--suite", choices=["calibrated", "stress"], required=True)
+    parser.add_argument("--suite", choices=["calibrated", "stress", "diagnostic"], required=True)
     parser.add_argument("--binary", type=Path, default=ROOT / "build/release/replay")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()

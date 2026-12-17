@@ -45,10 +45,11 @@ def value(image, x, y, text, size=21, color=WHITE, right=False):
 
 def layout(number, suite, case, label, modes):
     img = np.full((1080, 1920, 3), INK, np.uint8)
+    total = 40 if suite == "diagnostic" else 228
     warning = "    /    MODEL WARNING" if case["model_pass"] is False else ""
     title(
         img,
-        f"{suite.upper()}    /    {case['name']}      •      {number:03} OF 228{warning}",
+        f"{suite.upper()}    /    {case['name']}      •      {number:03} OF {total}{warning}",
         30,
         22,
         21,
@@ -67,6 +68,8 @@ def layout(number, suite, case, label, modes):
         middle, last = "V4    /    Adaptive context", "V5    /    Local memory"
     if "v5_6" in modes:
         middle, last = "V5    /    Local memory", "V5.6    /    Cooperative"
+    if "v6" in modes:
+        middle, last = "V5.6    /    Cooperative", "V6    /    Protected memory"
     for k, (x, label) in enumerate(zip(XS, ("V1    /    Centroid", middle, last), strict=True)):
         title(img, label, x, 140, 26, STYLE[k], True)
         cv.line(img, (x, 184), (x + W, 184), STYLE[k], 3)
@@ -109,13 +112,66 @@ def layout(number, suite, case, label, modes):
     return img
 
 
-def panel(img, x, board, project, row, data, case, history=None):
+def panel(img, x, board, project, row, data, case, history=None, voxels=None):
     cloud = img[190 : 190 + H, x : x + W]
     cloud[:] = board
     markers = row["volume_markers"]
     dots = []
     assisted = set()
-    if "cooperation" in markers[0]:
+    if "material" in markers[0]:
+        details = [m["material"] for m in markers]
+        if voxels is not None:
+            learned = {v for d in details for v in d["learned"]}
+            support = {v for m in markers for v in m["support_ids"]}
+            for ident, px, py, pz in voxels[:, :4]:
+                if ident in learned or ident in support:
+                    pt = project(np.array([px, py, pz]))
+                    if ident in learned:
+                        cv.circle(cloud, pt, 4, MINT, 1, AA)
+                    else:
+                        cv.circle(cloud, pt, 1, BLUE, -1, AA)
+        # A blue line marks a proposed search direction. A gold line on the
+        # V5.6 panel marks an actual correction to the reported position.
+        for marker in markers:
+            for peer in marker["cooperation"]["neighbors"]:
+                dest = project(marker["position"])
+                source = project(markers[peer - 1]["position"])
+                cv.line(cloud, source, dest, INK, 4, AA)
+                cv.line(cloud, source, dest, BLUE, 2, AA)
+        added = sum(m["cooperation"]["admitted"] for m in markers)
+        rejected = sum(m["cooperation"]["rejected"] for m in markers)
+        candidates = sum(d["candidates"] for d in details)
+        cells = round(np.mean([m["memory"]["cells"] for m in markers]))
+        value(
+            img,
+            x,
+            918,
+            f"Cells {cells}   Candidates {candidates}   Added {added}   Rejected {rejected}",
+            15,
+            BLUE,
+        )
+        drift = sum(m["memory"]["drift"] for m in markers)
+        paths = sum(
+            m["memory"]["hypotheses"]
+            for m in markers
+            if m["material"]["mode"] in ("confirming", "searching", "predicting")
+        )
+        cloud[6:35, 202 : W - 5] = INK
+        value(
+            cloud,
+            W - 12,
+            7,
+            f"Drift {drift}    Recovery paths {paths}",
+            16,
+            GOLD if drift else BLUE,
+            True,
+        )
+        for j, m in enumerate(markers):
+            if m["memory"]["drift"] or m["material"]["rollback"]:
+                x0 = x + 7 + 92 * (j % 5)
+                y = 728 + 103 * (j // 5)
+                cv.line(img, (x0, y), (x0 + 74, y), RED if m["material"]["rollback"] else GOLD, 3)
+    elif "cooperation" in markers[0]:
         details = [m["cooperation"] for m in markers]
         for j, (marker, entry) in enumerate(zip(markers, details, strict=True)):
             if not any(entry["correction"]):
@@ -323,8 +379,19 @@ def frames(root, suite, index, number):
                 img[y : y + 27, x : x + 35] = INK
                 value(img, x + 6, y, ("1L", "1R", "2L", "2R")[j], 16)
             value(img, 995, 994, f"{d['speed']:.1f} m/s peak", 20, BLUE)
-            value(img, 32, 545, f"{d['fresh']:,}", 31)
-            value(img, 432, 545, pct(d["coverage_pct"]), 31, WHITE, True)
+            perturb = record.get("perturbation", 0)
+            if perturb in (3, 4) and 36 <= i + START < 72:
+                cloud = cloud[cloud[:, 0] % 2 != 0] if perturb == 3 else cloud[cloud[:, 0] % 4 == 0]
+            value(img, 32, 545, f"{len(cloud):,}", 31)
+            value(
+                img,
+                432,
+                545,
+                "input" if perturb in (3, 4) and 36 <= i + START < 72 else pct(d["coverage_pct"]),
+                31,
+                WHITE,
+                True,
+            )
             value(img, 432, 861, f"{rows[0][i]['rss_mb']:.0f} MiB", 21, WHITE, True)
             value(
                 img,
@@ -345,7 +412,7 @@ def frames(root, suite, index, number):
                 row = rows[k][i]
                 if row["frame"] != i + START or row["frame"] != overlays[k][i]["frame"]:
                     raise ValueError("Frame alignment")
-                panel(img, x, board, project, row, overlays[k][i], cases[k], histories[k])
+                panel(img, x, board, project, row, overlays[k][i], cases[k], histories[k], cloud)
                 for j, key in enumerate(("marker_ms", "algorithm_ms", "total_ms", "cpu_ms")):
                     v = row[key]
                     if j == 3:
@@ -386,7 +453,8 @@ def part(task):
     for mode in compared_modes(root):
         meta = read(root / suite / mode / "manifest.json")
         deps.append([meta["source_hash"], meta["trials"][name], meta["cases"][index]])
-    return root / "segments" / f"{number:03}-{digest(deps)}.mp4"
+    output = root / "extra" if suite == "diagnostic" else root
+    return output / "segments" / f"{number:03}-{digest(deps)}.mp4"
 
 
 def segment(task):

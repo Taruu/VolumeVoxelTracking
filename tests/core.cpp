@@ -2,6 +2,7 @@
 #include "vvt/spheres.hpp"
 #include "vvt/volume.hpp"
 #include <gtest/gtest.h>
+#include <set>
 using namespace vvt;
 TEST(Geometry, RoundTrip) {
   Camera c{{0, 1.25, 2.8}, Mat(1, 0, 0, 0, -1, 0, 0, 0, -1), 819, 639.5, 359.5, .2};
@@ -909,4 +910,83 @@ TEST(VolumeMarkers, CooperativeLinksReleaseSeparatingObjects) {
     EXPECT_EQ(m[1].state, State::Tracking);
   }
   EXPECT_EQ(t.evidence(0).links, 0);
+}
+
+TEST(VolumeMarkers, MaterialRotationRequiresShapeAndTexture) {
+  for (int variant = 0; variant < 3; ++variant) {
+    VolumeMarkers tracking(1, {}, {VolumeMode::V6});
+    auto cloud = patchCloud(variant == 1);
+    if (variant == 2)
+      for (auto &v : cloud)
+        v.appearance = cloud[0].appearance;
+    auto seed = tracking.update(0, cloud)[0];
+    Mat turn;
+    cv::Rodrigues(Vec(0, .1, 0), turn);
+    for (auto &v : cloud)
+      v.position = turn * (v.position - seed.position) + seed.position;
+    auto pose = tracking.update(.033, cloud)[0];
+    EXPECT_EQ(pose.state, State::Tracking);
+    EXPECT_EQ(pose.rotationValid, variant == 0);
+    if (variant == 0)
+      EXPECT_LT(cv::norm(pose.rotation - turn), .01);
+  }
+}
+
+TEST(VolumeMarkers, MaterialRecoversOnlyAfterFiveAndQuarantinesUpdates) {
+  auto cloud = patchCloud();
+  VolumeMarkers t(1, {}, {VolumeMode::V6});
+  t.update(0, cloud);
+  for (int j = 1; j <= 12; ++j)
+    t.update(j / 30., {});
+  for (int j = 13; j <= 21; ++j) {
+    auto m = t.update(j / 30., cloud)[0];
+    EXPECT_EQ(m.state, j < 17 ? State::Lost : State::Tracking);
+    EXPECT_EQ(t.recovered(0), j == 17);
+    EXPECT_FALSE(t.evidence(0).updated);
+  }
+}
+
+TEST(VolumeMarkers, MaterialMemoryIsBoundedAndResistsSingleFrameIntrusions) {
+  VolumeMarkers t(1, {}, {VolumeMode::V6});
+  auto cloud = patchCloud();
+  for (auto &v : cloud)
+    v.appearance = cloud.front().appearance;
+  t.update(0, cloud);
+  auto extra = cloud.front();
+  extra.id = 99;
+  extra.position[1] += .075;
+  for (int j = 1; j <= 60; ++j) {
+    auto current = cloud;
+    if (j == 3 || j >= 7)
+      current.push_back(extra);
+    t.update(j / 30., current);
+    auto &ev = t.evidence(0);
+    EXPECT_LE(ev.cells, 96);
+    EXPECT_LE(ev.candidates, 128);
+    EXPECT_LE(ev.keyframes, 4);
+    EXPECT_LE(ev.hypotheses, 4);
+    EXPECT_EQ(ev.learned.size(), size_t(ev.admitted));
+    if (j < 9)
+      EXPECT_TRUE(ev.learned.empty());
+    if (ev.updated)
+      EXPECT_EQ(ev.materialState, MaterialState::Trusted);
+  }
+  EXPECT_GE(t.evidence(0).keyframes, 2);
+  EXPECT_EQ(t.evidence(0).cells, 13);
+}
+
+TEST(Engine, MutualVoxelAssociationHasUniqueIDsAndSurvivesReset) {
+  TrackingConfig cfg;
+  cfg.localAssociation = true;
+  TrackingEngine engine(testRig(), cfg);
+  for (int repeat = 0; repeat < 2; ++repeat) {
+    engine.process(blank(0));
+    engine.process(target(.033));
+    auto result = engine.process(target(.066));
+    EXPECT_GT(result.diagnostics.mutual, 0);
+    std::set<uint64_t> ids;
+    for (const auto &v : engine.snapshot())
+      EXPECT_TRUE(ids.insert(v.id).second);
+    engine.reset();
+  }
 }

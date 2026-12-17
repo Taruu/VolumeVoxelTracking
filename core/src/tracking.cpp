@@ -258,6 +258,104 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
   std::unordered_map<uint64_t, std::vector<size_t>> members;
   for (size_t k = 0; k < voxels.size(); k++)
     members[voxels[k].group].push_back(k);
+  // Optional reconstruction experiment. Propose all matches before consuming
+  // any voxels, including material crossing a split or merged component.
+  std::unordered_map<const Observation *, size_t> assignments;
+  if (cfg.localAssociation) {
+    struct Choice {
+      double cost;
+      size_t old, serial;
+      const Observation *obs;
+      bool mutual = false;
+    };
+    std::vector<Choice> proposals;
+    std::vector<Vec> predicted;
+    std::vector<double> reverse(voxels.size(), INFINITY);
+    CellIndex index;
+    index.reset(voxels.size());
+    std::unordered_map<uint64_t, Vec> shifts;
+    for (size_t i = 0; i < tracks.size(); ++i)
+      if (assigned[i] >= 0)
+        shifts[tracks[i].value.id] = groups[assigned[i]].center - tracks[i].measured;
+    for (size_t k = 0; k < voxels.size(); ++k) {
+      const auto &old = voxels[k];
+      Vec motion = old.velocity * std::min(.12, time - old.last);
+      if (shifts.count(old.group)) {
+        Vec step = shifts[old.group];
+        double w = .65 * std::exp(-cv::norm(step - motion) / .10);
+        motion += w * (step - motion);
+      }
+      predicted.push_back(old.point + motion);
+      index.insert(cell(predicted.back(), gate), k);
+    }
+    size_t serial = 0;
+    for (size_t i = 0; i < tracks.size(); ++i)
+      if (assigned[i] >= 0) {
+        const auto &pts = groups[assigned[i]].points;
+        int count = std::min(cfg.samples, int(pts.size()));
+        for (int m = 0; m < count; ++m, ++serial) {
+          const auto &obs = pts[m * pts.size() / count];
+          std::array<Choice, 4> best{};
+          int n = 0;
+          neighbors(cell(obs.point, gate), [&](Cell key) {
+            index.visit(key, [&](size_t k) {
+              const auto &old = voxels[k];
+              Vec d = predicted[k] - obs.point;
+              if (d.dot(d) > gate * gate) {
+                ++diag.outsideGate;
+                return;
+              }
+              double color = old.appearance.difference(obs.appearance);
+              if (color > .35) {
+                ++diag.appearanceRejected;
+                return;
+              }
+              double cost = d.dot(d) + .004 * color +
+                            std::pow((old.color - obs.color) * .00065, 2) +
+                            .0005 * (old.group != tracks[i].value.id) +
+                            .002 * std::max(0., time - old.last - dt);
+              if (cost >= gate * gate) {
+                ++diag.outsideGate;
+                return;
+              }
+              reverse[k] = std::min(reverse[k], cost);
+              int j = n;
+              while (j && best[j - 1].cost > cost) {
+                if (j < 4)
+                  best[j] = best[j - 1];
+                --j;
+              }
+              if (j < 4) {
+                best[j] = {cost, k, serial, &obs};
+                n = std::min(n + 1, 4);
+              }
+            });
+          });
+          for (int j = 0; j < n; ++j)
+            proposals.push_back(best[j]);
+        }
+      }
+    const Observation *last = nullptr;
+    for (auto &c : proposals) {
+      c.mutual = c.obs != last && c.cost == reverse[c.old];
+      last = c.obs;
+    }
+    std::sort(proposals.begin(), proposals.end(), [](const auto &a, const auto &b) {
+      if (a.mutual != b.mutual)
+        return a.mutual;
+      return std::tie(a.cost, a.serial, a.old) < std::tie(b.cost, b.serial, b.old);
+    });
+    std::vector<bool> taken(voxels.size());
+    for (const auto &c : proposals) {
+      if (taken[c.old] || assignments.count(c.obs)) {
+        ++diag.contested;
+        continue;
+      }
+      assignments[c.obs] = c.old;
+      taken[c.old] = true;
+      diag.mutual += c.mutual;
+    }
+  }
   CellIndex local;
   for (size_t i = 0; i < tracks.size(); ++i) {
     Track &tr = tracks[i];
@@ -298,25 +396,30 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
       auto &obs = pts[m * pts.size() / count];
       double best = gate * gate;
       size_t chosen = voxels.size();
-      neighbors(cell(obs.point, gate), [&](Cell key) {
-        local.visit(key, [&](size_t k) {
-          auto &old = voxels[k];
-          // Frame time strictly increases. An update this frame consumes the voxel.
-          if (old.last == time)
-            return;
-          Vec diff = old.point + delta - obs.point;
-          double distance = diff.dot(diff);
-          if (distance >= best)
-            return;
-          double color = (old.color - obs.color) * .00065;
-          double cost =
-              distance + color * color + .0025 * old.appearance.difference(obs.appearance);
-          if (cost < best) {
-            best = cost;
-            chosen = k;
-          }
+      if (cfg.localAssociation) {
+        auto it = assignments.find(&obs);
+        if (it != assignments.end())
+          chosen = it->second;
+      } else
+        neighbors(cell(obs.point, gate), [&](Cell key) {
+          local.visit(key, [&](size_t k) {
+            auto &old = voxels[k];
+            // Frame time strictly increases. An update this frame consumes the voxel.
+            if (old.last == time)
+              return;
+            Vec diff = old.point + delta - obs.point;
+            double distance = diff.dot(diff);
+            if (distance >= best)
+              return;
+            double color = (old.color - obs.color) * .00065;
+            double cost =
+                distance + color * color + .0025 * old.appearance.difference(obs.appearance);
+            if (cost < best) {
+              best = cost;
+              chosen = k;
+            }
+          });
         });
-      });
       if (chosen == voxels.size()) {
         voxels.push_back({nextVoxel++, v.id, obs.point, v.velocity, double(obs.color), .5, time,
                           obs.appearance});
@@ -328,6 +431,8 @@ std::vector<VirtualTracker> Pipeline::associate(std::vector<Group> &groups, doub
           to.push_back(obs.point);
         }
         old.velocity = old.velocity * .6 + (obs.point - old.point) * (.4 / (time - old.last));
+        if (cfg.localAssociation)
+          old.group = v.id;
         old.point = obs.point;
         old.last = time;
         old.color = obs.color;
