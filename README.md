@@ -4,6 +4,8 @@ Track independent virtual markers on moving 3D surfaces using a local C++20 CPU 
 
 **Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. The [V9 experiment](docs/volume-v9.md) compares motion from surviving voxel IDs, new arrivals and protected material memory. See the [V9 benchmark logs](benchmarks/v9/README.md). V1 remains the default. The movement test places the hip, knees and feet on visible voxels in the first recorded pose. The articulated body solver remains a separate experiment.
 
+The [V9 code and benchmark review](docs/review-v9/README.md) traces drift and recovery failures, checks the confidence evaluation and timing results, and proposes fixes in priority order. It includes per-trial results for named marker recovery and three-voxel tracking.
+
 [V8 drift recall and endurance](docs/volume-v8.md) · [V7 admission, drift and foot tracking](docs/volume-v7.md) · [V6 material experiments](docs/volume-v6.md) · [Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5.6 cooperative tracking](docs/volume-v56.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
 
 ## Build on Linux
