@@ -2,7 +2,7 @@
 
 Track independent virtual markers on moving 3D surfaces using a local C++20 CPU engine. Four simulated cameras feed two stereo pairs. The engine reconstructs persistent voxels, and each marker follows nearby geometry and color. The Python lab renders inputs, measures tracking error and creates chaptered test videos.
 
-**Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. The [V9 plan](docs/volume-v9.md) proposes testing separate trusted and provisional motion histories against the [V8 benchmark logs](benchmarks/v8/README.md). V8 remains experimental and V1 is the default. The movement test places the hip, knees and feet on visible voxels in the first recorded pose. The articulated body solver remains a separate experiment.
+**Current focus** — preserve the identity of a chosen surface patch through motion and occlusion. The [V9 experiment](docs/volume-v9.md) compares motion from surviving voxel IDs, new arrivals and protected material memory. See the [V9 benchmark logs](benchmarks/v9/README.md). V1 remains the default. The movement test places the hip, knees and feet on visible voxels in the first recorded pose. The articulated body solver remains a separate experiment.
 
 [V8 drift recall and endurance](docs/volume-v8.md) · [V7 admission, drift and foot tracking](docs/volume-v7.md) · [V6 material experiments](docs/volume-v6.md) · [Tracking plan](docs/volume-tracking-plan.md) · [Requirements, technology and datasets](docs/requirements.md) · [V5.6 cooperative tracking](docs/volume-v56.md) · [V5 results, private memory and neighbor tests](docs/volume-v5.md) · [V4 comparison and movement test](docs/volume-v4.md) · [Earlier V2/V3 comparison](docs/volume-v2.md)
 
@@ -79,6 +79,12 @@ bash scripts/volume-v8.sh runs/volume-v8
 ```
 
 This compares V1, V7 and V8 on 369 trials and writes three 1080p30 comparison videos and review pages. See the [reproduction guide](docs/volume-v8.md#reproduce-the-comparison) to reuse camera recordings.
+
+[V9](docs/volume-v9.md) adds a separate trusted trajectory and a local material view for each marker. A new voxel can propose motion before it has earned a place in the map. Select `VolumeMode::V9` or `--tracker v9` for one run. The [matched comparison](docs/volume-v9.md#reproduce-the-comparison) uses V1, V8 and V9.
+
+```sh
+bash scripts/volume-v9.sh runs/volume-v9
+```
 
 [V7](docs/volume-v7.md) checks repeated observations against protected views before admitting new voxels. It estimates drift risk separately for automatic and named regions and uses locally supported surfaces for standing calibration. Choose `VolumeMode::V7` or `--tracker v7` to try it. V1 remains the default.
 

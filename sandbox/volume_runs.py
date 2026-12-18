@@ -25,7 +25,7 @@ def run(root, original, calibrated, stress, diagnostic, binary, passes, candidat
                     raise ValueError(f"Incompatible run {folder}")
                 continue
             picks = initial_selections(source, folder.parent) if suite == "placed" else None
-            mode = {"v6": "material", "v7": "precision", "v8": "continuity"}[candidate]
+            mode = {"v6": "material", "v7": "precision", "v8": "continuity", "v9": "transport"}[candidate]
             replay(source, folder, binary, target, mode, repeat=repeat, placements=picks)
 
 
@@ -34,5 +34,5 @@ if __name__ == "__main__":
     for key in ("root", "original", "calibrated", "stress", "diagnostic", "binary"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--passes", type=int, choices=(1, 3), default=3)
-    parser.add_argument("--candidate", choices=("v6", "v7", "v8"), default="v6")
+    parser.add_argument("--candidate", choices=("v6", "v7", "v8", "v9"), default="v6")
     run(**vars(parser.parse_args()))

@@ -176,7 +176,7 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
                 f"With expanded recovery and confirmation disabled, {candidate.upper().replace('_6', '.6')} measured {result[SCORES[0]]:.2f}% of patches and {result[SCORES[1]]:.2f}% of regions within 10 cm. The recovery control contributes accuracy only.",
             ]
         )
-    if candidate in ("v4", "v5", "v5_6", "v6", "v7", "v8"):
+    if candidate in ("v4", "v5", "v5_6", "v6", "v7", "v8", "v9"):
         text.extend(
             [
                 "",
@@ -235,9 +235,9 @@ def write_summary(root, groups, cases, trials, times, failures, ranked, machine,
             "[Full failure list](failures.csv) · [Trial selector](review.html) · [Matched stress pairs](controls.csv)",
             "",
             f"{candidate.upper()} estimates rotation on observable patches. The comparison keeps the original marker selections."
-            if candidate in ("v6", "v7", "v8")
+            if candidate in ("v6", "v7", "v8", "v9")
             else f"{candidate.upper().replace('_6', '.6')} estimates position only. The comparison keeps the original marker selections."
-            if candidate in ("v4", "v5", "v5_6", "v6", "v7", "v8")
+            if candidate in ("v4", "v5", "v5_6", "v6", "v7", "v8", "v9")
             else "V3 rotation validity is an experimental estimate. The uniform cylinder has no observable axial reference. Its reported valid fraction is "
             + f"{cases['stress', 'v3', 'spin_uniform']['patch_rotation_valid_pct']:.2f}%.",
         ]
@@ -534,7 +534,7 @@ def cards(groups, times, drift_rows):
         header,
         list(quality("stress", "all")),
         f"{tracker.upper()} uses local rotation only with sufficient geometry and appearance evidence."
-        if tracker in ("v6", "v7", "v8")
+        if tracker in ("v6", "v7", "v8", "v9")
         else f"{tracker.upper().replace('_6', '.6')} estimates position only. The uniform cylinder tests material drift when axial spin is ambiguous."
         if guarded
         else "Rotation is experimental. Uniform cylinders have no observable spin reference.",
@@ -607,7 +607,9 @@ def cards(groups, times, drift_rows):
 
 
 def precision_cards(root, suite):
-    if "v7" not in compared_modes(root) or not (root.parent / "precision.csv").exists():
+    if compared_modes(root)[-1] not in ("v7", "v8", "v9") or not (
+        root.parent / "precision.csv"
+    ).exists():
         return
 
     def pct(value):
@@ -615,6 +617,33 @@ def precision_cards(root, suite):
 
     modes = compared_modes(root)[1:]
     heading = " AND ".join(m.upper() for m in modes) + "    /    30 Hz"
+    if "v9" in modes:
+        selected = SUITES if suite == "calibrated" else (suite,)
+        support = []
+        for r in rows(root.parent / "motion.csv"):
+            if r["suite"] not in selected:
+                continue
+            group = "Patches" if r["group"] == "patch" else "Named"
+            sample_count = int(r["samples"])
+            support.append([
+                r["suite"].capitalize() + "   /   " + group,
+                *[
+                    f"{100 * int(r[key]) / sample_count:.1f}%"
+                    for key in ("retained", "arrival_estimate", "protected_valid", "conflict")
+                ],
+            ])
+        yield (
+            "Motion",
+            table(
+                "V9    /    PROTECTED MOTION",
+                "Which estimates were available?",
+                "Each column counts a share of all scored marker frames. Estimates can overlap.",
+                ("SET", "RETAINED IDs", "ARRIVALS", "PROTECTED", "CONFLICT"),
+                support,
+                "Arrivals are new voxel IDs matched to previous offsets. Conflicting estimates freeze memory updates.",
+                right="V9    /    30 Hz",
+            ),
+        )
     data = [
         r
         for r in rows(root.parent / "precision.csv")

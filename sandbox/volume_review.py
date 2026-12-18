@@ -94,8 +94,11 @@ def review(root, meta=None, chapters=None):
             condition_summary="Motion and visibility",
             profile="Stage timings",
         )
-        if "v7" in modes:
+        if "v7" in modes or "v9" in modes:
             prefix = "../../" if diagnostic else "../"
+            if "v9" in modes:
+                extras[prefix + "motion"] = "Motion sources"
+                extras[prefix + "gates"] = "V9 acceptance"
             extras[prefix + "precision"] = "Admission and drift"
             extras[prefix + "feet"] = "Foot calibration"
             extras[prefix + "precision_by_trial"] = "By marker"
@@ -201,9 +204,12 @@ def review(root, meta=None, chapters=None):
         memory_guide = " Gold lines show accepted neighbor corrections. Links counts stable pairs. Assists counts corrected markers. New cells counts additions to local maps. V5.6 keeps V5 confidence before correction."
     if "v6" in modes:
         memory_guide = " Gold lines show V5.6 corrections. Blue lines show peer proposals in V6. Blue points contribute support and green rings mark insertions. V6 marks drift in gold and memory rollback in red. Cells is the mean map size. Candidates, admissions and rejections are totals across markers."
-    if "v7" in modes:
+    if "v7" in modes or "v9" in modes:
         memory_guide = " Blue points show support. Green rings mark insertions. The thin blue bars under V7 errors show estimated drift risk. Gold marks warnings and red marks rollback. Off ref. counts provisional points rejected by the reference check. Blue lines show peer proposals."
-    if "v8" in modes:
+    if "v9" in modes:
+        memory_guide = memory_guide.replace("under V7 errors", "under V8 and V9 errors")
+        memory_guide += " V9 counts trackers with a retained ID estimate, an arrival estimate and a protected prediction. Conflict counts inconsistent votes. Added counts new cells."
+    elif "v8" in modes:
         memory_guide = memory_guide.replace("under V7 errors", "under V7 and V8 errors")
         memory_guide += " V8 anchors count local patches with support at their original coordinate on a rotating compact volume. Held counts return candidates blocked by the extra identity check."
     baseline_label = baseline.upper().replace("_6", ".6") if baseline else ""

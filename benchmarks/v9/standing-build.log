@@ -1,0 +1,5 @@
+[  6%] Building CXX object CMakeFiles/vvt.dir/core/src/volume_camera.cpp.o
+[ 13%] Linking CXX static library libvvt.a
+[ 86%] Built target vvt
+[ 93%] Linking CXX executable replay
+[100%] Built target replay

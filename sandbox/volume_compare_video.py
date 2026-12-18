@@ -74,6 +74,8 @@ def layout(number, suite, case, label, modes):
         middle, last = "V6    /    Protected memory", "V7    /    Verified admission"
     if "v8" in modes:
         middle, last = "V7    /    Verified admission", "V8    /    Temporal evidence"
+    if "v9" in modes:
+        middle, last = "V8    /    Temporal evidence", "V9    /    Protected motion"
     for k, (x, label) in enumerate(zip(XS, ("V1    /    Centroid", middle, last), strict=True)):
         title(img, label, x, 140, 26, STYLE[k], True)
         cv.line(img, (x, 184), (x + W, 184), STYLE[k], 3)
@@ -164,6 +166,16 @@ def panel(img, x, board, project, row, data, case, history=None, voxels=None):
             rigid = sum(d["rigid_support"] for d in details)
             held = sum(d["return_rejected"] for d in details)
             description = f"Cells {cells}   Added {added}   Off ref. {blocked}   Anchors {rigid}   Held {held}"
+        if "motion" in markers[0]:
+            estimates = [m["motion"] for m in markers]
+            kept = sum(e["retained"] for e in estimates)
+            arrivals = sum(e["arrivals"] > 0 for e in estimates)
+            frozen = sum(e["protected_valid"] for e in estimates)
+            conflict = sum(e["conflict"] for e in estimates)
+            description = (
+                f"IDs {kept}   Arrivals {arrivals}   Protected {frozen}"
+                f"   Conflict {conflict}   Added {added}"
+            )
         value(
             img,
             x,

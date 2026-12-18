@@ -257,6 +257,12 @@ def score_case(task):
                     ):
                         raise ValueError(f"{name} unsafe memory at {i}")
                     stats.update(memory)
+                if "motion" in marker:
+                    stats.update(marker["motion"])
+                    if marker["motion"]["promoted"] and (
+                        marker["recovered"] or stats["drift"] or marker["motion"]["conflict"]
+                    ):
+                        raise ValueError(f"{name} unsafe promotion at {i}")
                 if annotations:
                     allowed = {part} if part is not None else set()
                     if not solid and picks is None and role.endswith("knee"):

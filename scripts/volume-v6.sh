@@ -6,7 +6,8 @@ case "$candidate" in
     v6) modes=(v1 v5_6 v6) ;;
     v7) modes=(v1 v6 v7) ;;
     v8) modes=(v1 v7 v8) ;;
-    *) echo "Choose v6, v7 or v8" >&2; exit 2 ;;
+    v9) modes=(v1 v8 v9) ;;
+    *) echo "Choose v6, v7, v8 or v9" >&2; exit 2 ;;
 esac
 out=${1:-runs/volume-$candidate}
 source_dir=${2:-"$out/voxels"}

@@ -121,7 +121,9 @@ int main(int argc, char **argv) try {
     for (auto &s : vol.at("regions"))
       regions.push_back({placed ? Vec{} : vec(s.at("offset")), s.at("radius")});
     std::string mode = vol.value("mode", "v1");
-    if (mode == "continuity")
+    if (mode == "transport")
+      versions = {"v1", "v8", "v9"};
+    else if (mode == "continuity")
       versions = {"v1", "v7", "v8"};
     else if (mode == "precision")
       versions = {"v1", "v6", "v7"};
@@ -156,6 +158,8 @@ int main(int argc, char **argv) try {
         algorithm = VolumeMode::V3;
       else if (version == "v4" || version == "v4_raw")
         algorithm = VolumeMode::V4;
+      else if (version == "v9")
+        algorithm = VolumeMode::V9;
       else if (version == "v8")
         algorithm = VolumeMode::V8;
       else if (version == "v7" || version == "v7_trim")
@@ -173,8 +177,9 @@ int main(int argc, char **argv) try {
       MarkerOptions options{algorithm, vol.value("standing_frames", 0),
                             version != "v4_raw" && vol.value("recovery", true)};
       if (algorithm == VolumeMode::V6 || algorithm == VolumeMode::V7 ||
-          algorithm == VolumeMode::V8) {
-        options.supportedCalibration = version == "v6_floor" || version == "v7" || version == "v8";
+          algorithm == VolumeMode::V8 || algorithm == VolumeMode::V9) {
+        options.supportedCalibration = version == "v6_floor" || version == "v7" ||
+                                       version == "v8" || version == "v9";
         options.experiment = version.size() == 4 ? version.back() - '0' : 6;
         options.peers = version == "v6_output"        ? PeerPolicy::Output
                         : version == "v6_persistent"  ? PeerPolicy::Persistent
@@ -363,7 +368,7 @@ int main(int argc, char **argv) try {
         };
         marker["support_ids"] = actual(v.voxelIDs);
         const bool material =
-            versions[j].starts_with("v6") || versions[j].starts_with("v7") || versions[j] == "v8";
+            versions[j].starts_with("v6") || versions[j].starts_with("v7") || versions[j] == "v8" || versions[j] == "v9";
         marker["recovered"] = markers[j].recovered(v.id - 1);
         if (versions[j] == "v4" || versions[j] == "v4_raw" || versions[j].starts_with("v5") ||
             material) {
@@ -396,12 +401,24 @@ int main(int argc, char **argv) try {
                                     {"registration_ms", ev.registrationMs},
                                     {"recovery_ms", ev.recoveryMs},
                                     {"cooperation_ms", ev.cooperationMs}};
-              if (versions[j] == "v8") {
+              if (versions[j] == "v9") {
+                marker["motion"] = {{"arrival", array(ev.arrivalMotion)},
+                                    {"protected", array(ev.protectedMotion)},
+                                    {"proposal", array(ev.proposedMotion)},
+                                    {"arrivals", ev.arrivals},
+                                    {"agreement_count", ev.agreeing},
+                                    {"retained", ev.idAgreement > 0},
+                                    {"protected_valid", ev.protectedValid},
+                                    {"trusted_age", ev.trustedAge},
+                                    {"promoted", ev.promoted},
+                                    {"conflict", ev.conflict}};
+              }
+              if (versions[j] == "v8" || versions[j] == "v9") {
                 marker["material"]["rigid_support"] = ev.rigidSupport;
                 marker["material"]["anchor_residual_m"] = ev.anchorResidual;
                 marker["material"]["return_rejected"] = ev.returnRejected;
               }
-              if (versions[j].starts_with("v7") || versions[j] == "v8") {
+              if (versions[j].starts_with("v7") || versions[j] == "v8" || versions[j] == "v9") {
                 marker["material"]["drift_risk"] = ev.driftRisk;
                 marker["material"]["reference_rejected"] = ev.referenceRejected;
               }

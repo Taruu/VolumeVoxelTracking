@@ -75,6 +75,18 @@ void VolumeMarkers::registerEnvelope(const Cloud &cloud, double time, bool first
       if (span[j] > .69 || span[j] < .11)
         return;
     }
+    if (ninth() && first && !pass) {
+      // A sphere fills an ellipsoid inside the box. Require some corner
+      // material outside that ellipsoid before fitting rotating face normals.
+      size_t corners = 0;
+      for (auto x : local) {
+        auto u = (x - center).div(span) * 2.;
+        corners += u.dot(u) > 1.24 * 1.24;
+      }
+      frame.translationOnly = corners < local.size() / 6;
+    }
+    if (frame.translationOnly)
+      break;
     // Fit each face's intercept separately. The shared angular increment
     // is the least-squares slope of its normal residual vs tangential offset.
     struct Face {

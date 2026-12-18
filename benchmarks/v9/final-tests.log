@@ -1,0 +1,103 @@
+Test project ./build/release
+      Start  1: Geometry.RoundTrip
+ 1/49 Test  #1: Geometry.RoundTrip ............................................................   Passed    0.01 sec
+      Start  2: Geometry.RejectUnrectified
+ 2/49 Test  #2: Geometry.RejectUnrectified ....................................................   Passed    0.01 sec
+      Start  3: Engine.RejectWrongFramesAndReset
+ 3/49 Test  #3: Engine.RejectWrongFramesAndReset ..............................................   Passed    0.01 sec
+      Start  4: Engine.MissingImageDoesNotReuseStaleMeasurements
+ 4/49 Test  #4: Engine.MissingImageDoesNotReuseStaleMeasurements ..............................   Passed    0.01 sec
+      Start  5: Engine.ManualSelection
+ 5/49 Test  #5: Engine.ManualSelection ........................................................   Passed    0.01 sec
+      Start  6: Engine.MutualVoxelAssociationHasUniqueIDsAndSurvivesReset
+ 6/49 Test  #6: Engine.MutualVoxelAssociationHasUniqueIDsAndSurvivesReset .....................   Passed    0.01 sec
+      Start  7: Stereo.KnownDisparityAndEmptyRoom
+ 7/49 Test  #7: Stereo.KnownDisparityAndEmptyRoom .............................................   Passed    0.02 sec
+      Start  8: Stereo.InvalidateEitherSideRefreshAndClear
+ 8/49 Test  #8: Stereo.InvalidateEitherSideRefreshAndClear ....................................   Passed    0.01 sec
+      Start  9: Stereo.IndependentPairContributions
+ 9/49 Test  #9: Stereo.IndependentPairContributions ...........................................   Passed    0.01 sec
+      Start 10: Stereo.AutoUsesSecondWorkerOnlyForOverBudgetDualStereo
+10/49 Test #10: Stereo.AutoUsesSecondWorkerOnlyForOverBudgetDualStereo ........................   Passed    0.01 sec
+      Start 11: Stereo.ParallelPairsMatchSerialThroughDropsAndReset
+11/49 Test #11: Stereo.ParallelPairsMatchSerialThroughDropsAndReset ...........................   Passed    0.06 sec
+      Start 12: Estimation.RotationAndDegeneracy
+12/49 Test #12: Estimation.RotationAndDegeneracy ..............................................   Passed    0.01 sec
+      Start 13: Estimation.NegativeCells
+13/49 Test #13: Estimation.NegativeCells ......................................................   Passed    0.01 sec
+      Start 14: Spheres.TranslationOcclusionAndReentry
+14/49 Test #14: Spheres.TranslationOcclusionAndReentry ........................................   Passed    0.01 sec
+      Start 15: Spheres.PersistentLossWithFreshCloud
+15/49 Test #15: Spheres.PersistentLossWithFreshCloud ..........................................   Passed    0.01 sec
+      Start 16: Spheres.PartialGraphIgnoresUnselectedSurface
+16/49 Test #16: Spheres.PartialGraphIgnoresUnselectedSurface ..................................   Passed    0.01 sec
+      Start 17: PartialAcquisition.DistantBall
+17/49 Test #17: PartialAcquisition.DistantBall ................................................   Passed    0.01 sec
+      Start 18: PartialAcquisition.ChairInSameGroup
+18/49 Test #18: PartialAcquisition.ChairInSameGroup ...........................................   Passed    0.01 sec
+      Start 19: PartialAcquisition.OccludedFootWithDistantBall
+19/49 Test #19: PartialAcquisition.OccludedFootWithDistantBall ................................   Passed    0.01 sec
+      Start 20: PartialAcquisition.ClutterAloneCannotAcquireGraph
+20/49 Test #20: PartialAcquisition.ClutterAloneCannotAcquireGraph .............................   Passed    0.01 sec
+      Start 21: Color.StereoAppearanceAndFallback
+21/49 Test #21: Color.StereoAppearanceAndFallback .............................................   Passed    0.01 sec
+      Start 22: Color.RejectConflictingSphereSupport
+22/49 Test #22: Color.RejectConflictingSphereSupport ..........................................   Passed    0.01 sec
+      Start 23: VolumeMarkers.StableOnUnevenSurfaceAndFollowsTranslation
+23/49 Test #23: VolumeMarkers.StableOnUnevenSurfaceAndFollowsTranslation ......................   Passed    0.01 sec
+      Start 24: VolumeMarkers.SelectionsLoseAndRecoverIndependently
+24/49 Test #24: VolumeMarkers.SelectionsLoseAndRecoverIndependently ...........................   Passed    0.01 sec
+      Start 25: VolumeMarkers.TemplateSurvivesReplacementAndConfirmsOnlyConsecutiveSupport
+25/49 Test #25: VolumeMarkers.TemplateSurvivesReplacementAndConfirmsOnlyConsecutiveSupport ....   Passed    0.01 sec
+      Start 26: VolumeMarkers.RigidFitRejectsDegenerateRotation
+26/49 Test #26: VolumeMarkers.RigidFitRejectsDegenerateRotation ...............................   Passed    0.01 sec
+      Start 27: VolumeMarkers.CalibrationSelectsDistinctSupportAndNeverRestarts
+27/49 Test #27: VolumeMarkers.CalibrationSelectsDistinctSupportAndNeverRestarts ...............   Passed    0.01 sec
+      Start 28: VolumeMarkers.AdaptiveContextFreezesAmbiguousMatches
+28/49 Test #28: VolumeMarkers.AdaptiveContextFreezesAmbiguousMatches ..........................   Passed    0.01 sec
+      Start 29: VolumeMarkers.AdaptiveContextRejectsDistantColorMotion
+29/49 Test #29: VolumeMarkers.AdaptiveContextRejectsDistantColorMotion ........................   Passed    0.01 sec
+      Start 30: VolumeMarkers.RecoveryControlSkipsConfirmation
+30/49 Test #30: VolumeMarkers.RecoveryControlSkipsConfirmation ................................   Passed    0.01 sec
+      Start 31: VolumeMarkers.FirstFrameSurfacePickIgnoresNeutralOffsetsAndDoesNotSnap
+31/49 Test #31: VolumeMarkers.FirstFrameSurfacePickIgnoresNeutralOffsetsAndDoesNotSnap ........   Passed    0.01 sec
+      Start 32: VolumeMarkers.MemoryRequiresThreeGoodMeasurementsAndSurvivesOcclusion
+32/49 Test #32: VolumeMarkers.MemoryRequiresThreeGoodMeasurementsAndSurvivesOcclusion .........   Passed    0.01 sec
+      Start 33: VolumeMarkers.PrivateMapsStayBoundedAndIndependent
+33/49 Test #33: VolumeMarkers.PrivateMapsStayBoundedAndIndependent ............................   Passed    0.01 sec
+      Start 34: VolumeMarkers.CamerasRequireAlignedTexturedPairsAndOwnPreviousPixels
+34/49 Test #34: VolumeMarkers.CamerasRequireAlignedTexturedPairsAndOwnPreviousPixels ..........   Passed    0.01 sec
+      Start 35: VolumeMarkers.CooperativeLinksRequireConsistentPairsAndExpire
+35/49 Test #35: VolumeMarkers.CooperativeLinksRequireConsistentPairsAndExpire .................   Passed    0.01 sec
+      Start 36: VolumeMarkers.CooperativeCorrectionNeedsLocalSupportAndIsIndependentOfOrder
+36/49 Test #36: VolumeMarkers.CooperativeCorrectionNeedsLocalSupportAndIsIndependentOfOrder ...   Passed    0.01 sec
+      Start 37: VolumeMarkers.CooperativeNewMaterialMustRepeatBeforeLearning
+37/49 Test #37: VolumeMarkers.CooperativeNewMaterialMustRepeatBeforeLearning ..................   Passed    0.01 sec
+      Start 38: VolumeMarkers.CooperativeLinksReleaseSeparatingObjects
+38/49 Test #38: VolumeMarkers.CooperativeLinksReleaseSeparatingObjects ........................   Passed    0.01 sec
+      Start 39: VolumeMarkers.MaterialRotationRequiresShapeAndTexture
+39/49 Test #39: VolumeMarkers.MaterialRotationRequiresShapeAndTexture .........................   Passed    0.01 sec
+      Start 40: VolumeMarkers.MaterialRecoversOnlyAfterFiveAndQuarantinesUpdates
+40/49 Test #40: VolumeMarkers.MaterialRecoversOnlyAfterFiveAndQuarantinesUpdates ..............   Passed    0.01 sec
+      Start 41: VolumeMarkers.MaterialMemoryIsBoundedAndResistsSingleFrameIntrusions
+41/49 Test #41: VolumeMarkers.MaterialMemoryIsBoundedAndResistsSingleFrameIntrusions ..........   Passed    0.01 sec
+      Start 42: VolumeMarkers.BoundaryCalibrationPrefersSupportedLowBandToDenseDistractor
+42/49 Test #42: VolumeMarkers.BoundaryCalibrationPrefersSupportedLowBandToDenseDistractor .....   Passed    0.01 sec
+      Start 43: VolumeMarkers.AdmissionRejectsRepeatedUnanchoredMaterialEvenWithFreshIds
+43/49 Test #43: VolumeMarkers.AdmissionRejectsRepeatedUnanchoredMaterialEvenWithFreshIds ......   Passed    0.01 sec
+      Start 44: VolumeMarkers.ContinuityTracksACompleteTurnAcrossReplacementIds
+44/49 Test #44: VolumeMarkers.ContinuityTracksACompleteTurnAcrossReplacementIds ...............   Passed    0.08 sec
+      Start 45: VolumeMarkers.ContinuityRequiresFreshConfirmationForBothSets
+45/49 Test #45: VolumeMarkers.ContinuityRequiresFreshConfirmationForBothSets ..................   Passed    0.01 sec
+      Start 46: VolumeMarkers.ContinuityAllowsProvisionalSupportOutsideTheLearningRadius
+46/49 Test #46: VolumeMarkers.ContinuityAllowsProvisionalSupportOutsideTheLearningRadius ......   Passed    0.01 sec
+      Start 47: VolumeMarkers.TransportSeparatesRetainedArrivingAndProtectedVotes
+47/49 Test #47: VolumeMarkers.TransportSeparatesRetainedArrivingAndProtectedVotes .............   Passed    0.01 sec
+      Start 48: VolumeMarkers.TransportFreezesHistoryDuringLossAndQuarantine
+48/49 Test #48: VolumeMarkers.TransportFreezesHistoryDuringLossAndQuarantine ..................   Passed    0.01 sec
+      Start 49: sandbox
+49/49 Test #49: sandbox .......................................................................   Passed    5.18 sec
+
+100% tests passed, 0 tests failed out of 49
+
+Total Test time (real) =   5.82 sec

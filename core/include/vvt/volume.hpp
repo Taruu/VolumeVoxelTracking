@@ -2,9 +2,10 @@
 #include "tracker.hpp"
 #include <deque>
 #include <optional>
+#include <unordered_set>
 
 namespace vvt {
-enum class VolumeMode { V1, V2, V3, V4, V5, V6, V7, V8 };
+enum class VolumeMode { V1, V2, V3, V4, V5, V6, V7, V8, V9 };
 enum class PeerPolicy { Independent, Search, Output, Persistent };
 enum class MaterialState { Trusted, Uncertain, Predicting, Searching, Confirming };
 enum class CalibrationState { Disabled, Collecting, Accepted, Rejected };
@@ -25,7 +26,10 @@ struct MarkerOptions {
 };
 
 struct VolumeEvidence {
-  Vec idMotion{}, centroidMotion{};
+  Vec idMotion{}, centroidMotion{}, arrivalMotion{}, protectedMotion{}, proposedMotion{};
+  int arrivals = 0, agreeing = 0;
+  bool protectedValid = false, conflict = false, promoted = false;
+  double trustedAge = -1;
   double bestCost = 1, alternateCost = 1;
   bool ambiguous = false, updated = false;
   bool drift = false;
@@ -78,6 +82,11 @@ class VolumeMarkers {
   struct Memory {
     std::vector<Cell> cells;
     Template working, observed, earlier;
+    // Separate from the rolling provisional trajectory. Never propagated by coasting.
+    History trusted{};
+    Template trustedView;
+    double trustedTime = -INFINITY;
+    int reliable = 0;
     std::vector<Template> references;
     Checkpoint backup;
     double suspicion = 0, checkpointTime = -INFINITY;
@@ -137,12 +146,15 @@ class VolumeMarkers {
     Vec center{}, span{};
     Mat axes = Mat::eye();
     double last = -INFINITY;
-    bool valid = false;
+    bool valid = false, translationOnly = false;
   };
   Envelope envelope;
   void registerEnvelope(const Cloud &cloud, double time, bool first);
   static double temporalRisk(Patch &p, bool region, double score);
-  bool eighth() const { return options.mode == VolumeMode::V8; }
+  std::unordered_set<uint64_t> previousIds;
+  Vec transport(Patch &p, const VirtualTracker &m, Vec candidate, double time);
+  bool ninth() const { return options.mode == VolumeMode::V9; }
+  bool eighth() const { return ninth() || options.mode == VolumeMode::V8; }
   bool seventh() const { return eighth() || options.mode == VolumeMode::V7; }
   static double alarm(const Patch &p, bool region, double score);
   bool sixth(int stage = 1) const {

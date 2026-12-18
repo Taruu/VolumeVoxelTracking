@@ -1,0 +1,84 @@
+metric,value,comparison,limit,passed
+placed patch_within10_pct,73.04588000613779,>=,78,False
+placed gain patch_within10_pct,73.04588000613779,>,72.60088998005217,True
+original CMU patch_within10_pct,72.909604519774,>=,56.76765536723164,True
+calibrated patch_within10_pct,60.90661831368994,>,44.95920217588395,True
+original retention patch_within10_pct,73.31725996312579,>=,70.67905261665013,True
+calibrated retention patch_within10_pct,60.90661831368994,>=,57.83076458144455,True
+stress retention patch_within10_pct,57.128801431127016,>=,55.13774597495528,True
+placed body_within10_pct,77.64615620684364,>=,82,False
+placed gain body_within10_pct,77.64615620684364,>,76.81141629584164,True
+original CMU body_within10_pct,35.08680555555556,>=,30.197916666666664,True
+calibrated body_within10_pct,74.02538531278331,>,24.611665155636143,True
+original retention body_within10_pct,38.00543970988214,>=,36.42550619522515,True
+calibrated retention body_within10_pct,74.02538531278331,>=,75.03838017527954,False
+stress retention body_within10_pct,62.73015873015873,>=,62.44444444444444,True
+stationary box,100.0,>=,100,True
+body final half second,65.51815181518151,>=,75,False
+body drift recall,93.130081300813,>=,70,True
+body false recovery,,<,25,False
+body incorrect updates,0,<=,260.0,True
+patch final half second,61.61056105610561,>=,75,False
+patch drift recall,61.85084912626138,>=,70,False
+patch false recovery,0.0,<,25,True
+patch incorrect updates,262,<=,358.8,True
+placed patch wrong update share,7.30415388904377,<=,6.8885448916408665,False
+placed patch drift_precision_pct,34.69556813475079,>,34.12908930150309,True
+placed patch admission_precision_pct,97.02460018064927,>,97.30499766464268,False
+placed patch drift_recall_pct,61.85084912626138,>,60.109005969374515,True
+placed patch wrong_admissions,560,<,577,True
+placed patch wrong returns,0,<=,1,True
+calibrated patch wrong update share,8.548707753479125,<=,9.487666034155598,True
+calibrated patch drift_precision_pct,43.53249744114637,>,44.41844459738472,False
+calibrated patch admission_precision_pct,99.09140969162996,>,99.33934901708024,False
+calibrated patch drift_recall_pct,82.4748515331475,>,81.19260284312492,True
+calibrated patch wrong_admissions,99,<,82,False
+calibrated patch wrong returns,0,<=,1,True
+placed body wrong update share,0.0,<=,2.161547212741752,True
+placed body drift_precision_pct,54.97960163186945,>,57.121269361541366,False
+placed body admission_precision_pct,81.40101814010181,>,81.27164769915883,True
+placed body drift_recall_pct,93.130081300813,>,85.39156626506023,True
+placed body wrong_admissions,2594,<,3028,True
+placed body wrong returns,0,<=,0,True
+calibrated body wrong update share,11.171875,<=,10.1115760111576,False
+calibrated body drift_precision_pct,51.698479456486574,>,47.33310969473331,True
+calibrated body admission_precision_pct,95.65677219206091,>,95.54458355375301,True
+calibrated body drift_recall_pct,85.62243257724593,>,81.37254901960785,True
+calibrated body wrong_admissions,616,<,758,True
+calibrated body wrong returns,0,<=,0,True
+endurance patch within10_pct,91.25123639960435,>,90.78635014836796,True
+endurance patch final_pct,87.33333333333333,>,87.33333333333333,False
+long_cmu patch within10_pct,51.166666666666664,>,51.629629629629626,False
+long_cmu patch final_pct,39.77777777777778,>,44.0,False
+long_cmu body within10_pct,69.35185185185185,>,71.46296296296296,False
+long_cmu body final_pct,60.0,>,58.666666666666664,True
+calibrated left_foot,92.973708068903,>,92.973708068903,False
+calibrated right_foot,94.4242973708069,>,94.4242973708069,False
+V9 wrong admissions,5777,<,4000,False
+V9 movement patch,73.04588000613779,>=,80,False
+V9 calibrated patch,60.90661831368994,>=,70,False
+V9 recall patch,61.85084912626138,>=,80,False
+V9 false returns patch,14.953271028037383,<,10,False
+V9 movement body,77.64615620684364,>=,83,False
+V9 calibrated body,74.02538531278331,>=,83,False
+V9 recall body,93.130081300813,>=,90,True
+V9 false returns body,,<,15,False
+V9 correct named returns,0,>=,10,False
+V9 endurance,91.25123639960435,>=,90,True
+V9 orbit,100.0,>=,98,True
+timing passes,3,>=,3,True
+original marker P95,3.567279199999998,<=,6,True
+original algorithm P95,10.221204099999998,<=,15,True
+original total P95,16.534923000000003,<=,25,True
+calibrated marker P95,3.6999822499999993,<=,6,True
+calibrated algorithm P95,10.467565749999999,<=,15,True
+calibrated total P95,17.1716594,<=,25,True
+stress marker P95,3.5527304999999996,<=,6,True
+stress algorithm P95,10.873609899999996,<=,15,True
+stress total P95,18.153982699999997,<=,25,True
+placed marker P95,3.828678749999997,<=,6,True
+placed algorithm P95,10.4424832,<=,15,True
+placed total P95,17.053547299999998,<=,25,True
+diagnostic marker P95,2.8918739499999986,<=,6,True
+diagnostic algorithm P95,5.75256455,<=,15,True
+diagnostic total P95,11.769971799999999,<=,25,True

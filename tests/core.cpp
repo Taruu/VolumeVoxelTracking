@@ -1134,3 +1134,51 @@ TEST(VolumeMarkers, ContinuityAllowsProvisionalSupportOutsideTheLearningRadius) 
   }
   EXPECT_TRUE(provisional);
 }
+
+TEST(VolumeMarkers, TransportSeparatesRetainedArrivingAndProtectedVotes) {
+  auto cloud = patchCloud();
+  MarkerOptions options{VolumeMode::V9};
+  options.regionVoxels = {cloud.front().id};
+  VolumeMarkers tracking(1, {{{}, .09}}, options);
+  auto seed = tracking.update(0, cloud);
+  const Vec step(.009, .004, .003);
+  for (int frame = 1; frame <= 3; ++frame) {
+    for (size_t i = 0; i < cloud.size(); ++i) {
+      cloud[i].position += step;
+      if (frame == 3 || (frame == 2 && i % 2))
+        cloud[i].id += 100;
+    }
+    auto now = tracking.update(frame / 30., cloud);
+    for (size_t i = 0; i < now.size(); ++i) {
+      auto &ev = tracking.evidence(i);
+      EXPECT_TRUE(ev.protectedValid);
+      EXPECT_EQ(ev.arrivals > 0, frame >= 2);
+      EXPECT_EQ(ev.idAgreement > 0, frame <= 2);
+      EXPECT_GE(ev.agreeing, 2);
+      EXPECT_FALSE(ev.conflict);
+      EXPECT_LT(cv::norm(now[i].position - seed[i].position - frame * step), .02);
+      EXPECT_FALSE(ev.updated);
+    }
+  }
+}
+
+TEST(VolumeMarkers, TransportFreezesHistoryDuringLossAndQuarantine) {
+  auto cloud = patchCloud();
+  MarkerOptions options{VolumeMode::V9};
+  options.regionVoxels = {cloud.front().id};
+  VolumeMarkers t(1, {{{}, .09}}, options);
+  t.update(0, cloud);
+  for (int f = 1; f <= 20; ++f) {
+    const auto &now = t.update(f / 30., f <= 11 ? std::vector<VoxelSnapshot>{} : cloud);
+    for (size_t i = 0; i < now.size(); ++i) {
+      const auto &ev = t.evidence(i);
+      EXPECT_FALSE(ev.promoted);
+      EXPECT_FALSE(ev.updated);
+      EXPECT_EQ(t.recovered(i), f == 16);
+      if (f >= 7)
+        EXPECT_FALSE(ev.protectedValid);
+      if (f <= 11)
+        EXPECT_TRUE(now[i].voxelIDs.empty());
+    }
+  }
+}

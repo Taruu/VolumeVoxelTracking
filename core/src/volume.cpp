@@ -300,6 +300,8 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
     }
     if (sixth(6) && options.cameraRecovery && cameras && patch.interrupted && patch.confirm > 0)
       point += cameraMotion(patch, patch.pending, point, *rig, *frames);
+    if (ninth() && !newSeed && !placing)
+      point = transport(patch, m, point, time);
     double score = 1.;
     if (enhanced && !newSeed && !placing) {
       auto begin = std::chrono::steady_clock::now();
@@ -337,8 +339,15 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
     Cloud support;
     Vec rgb{};
     int painted = 0;
+    // Keep an extra shell for continuing sparse tracks. Never use these
+    // points for placement, recovery, or when the core has enough support.
+    Cloud shell;
+    double radius = patch.radius + (region ? .04 : 0.);
+    bool extend = ninth() && !newSeed && !placing && !patch.interrupted &&
+                  !patch.evidence.ambiguous && patch.evidence.views >= 2 && score > .25;
     for (auto v : cloud) {
-      if (cv::norm(point - v->position) > patch.radius + (region ? .04 : 0.) ||
+      double distance = cv::norm(point - v->position);
+      if (distance > radius + (extend ? .022 : 0.) ||
           m.appearance.difference(v->appearance) > .48)
         continue;
       if (enhanced && region && standing) {
@@ -360,6 +369,11 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
         ++patch.evidence.rejected;
         continue;
       }
+      if (distance > radius) {
+        if (patch.seed.difference(v->appearance) < .16)
+          shell.push_back(v);
+        continue;
+      }
       support.push_back(v);
       patch.samples.emplace_back(v->id, v->position);
       if (v->appearance.valid) {
@@ -367,7 +381,21 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
         ++painted;
       }
     }
+    if (patch.samples.size() >= 2 && patch.samples.size() < minPoints) {
+      for (auto v : shell) {
+        support.push_back(v);
+        patch.samples.emplace_back(v->id, v->position);
+        if (patch.samples.size() == minPoints)
+          break;
+      }
+    }
     bool accepted = patch.samples.size() >= minPoints && score > 0;
+    // A thin visible edge can keep a previously attached point measured,
+    // but cannot seed a selection or by itself confirm a return.
+    if (ninth() && !accepted && !newSeed && !placing && !patch.interrupted &&
+        patch.samples.size() == 3 && score > .25 && !patch.evidence.ambiguous &&
+        (patch.evidence.views >= 2 || patch.evidence.agreeing >= 2))
+      accepted = true;
     if (eighth() && patch.interrupted && accepted && options.recovery && !placing && !newSeed &&
         !patch.evidence.rigidSupport) {
       // Spatial continuity alone cannot validate a return on a broad
@@ -498,6 +526,24 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
             patch.recovered
                 ? Vec{}
                 : .65 * patch.memory.acceleration + .35 * cap((m.velocity - oldVelocity) / dt, 30.);
+      if (ninth()) {
+        auto &mem = patch.memory;
+        auto &ev = patch.evidence;
+        bool reliable = ev.materialState == MaterialState::Trusted && !placing &&
+                        !patch.recovered && !ev.conflict && !ev.rollback;
+        mem.reliable = reliable ? mem.reliable + 1 : 0;
+        if (newSeed || mem.reliable >= 2) {
+          Vec velocity{};
+          if (!newSeed && time - mem.trustedTime <= .15) {
+            Vec observed = cap((point - mem.trusted.position) / (time - mem.trustedTime), 6.);
+            velocity = .35 * mem.trusted.velocity + .65 * observed;
+          }
+          mem.trusted = {point, velocity, score};
+          mem.trustedTime = time;
+          mem.trustedView = mem.working;
+          ev.promoted = true;
+        }
+      }
       m.position = point;
       m.confidence = std::min(1., patch.samples.size() / 12.);
       if (enhanced) {
@@ -535,6 +581,7 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
     } else {
       patch.samples.clear();
       patch.memory.consistent = 0;
+      patch.memory.reliable = 0;
       patch.memory.averaging = false;
       patch.memory.peakRisk = 0;
       patch.memory.observed.clear();
@@ -553,6 +600,11 @@ const std::vector<VirtualTracker> &VolumeMarkers::update(double time,
       m.velocity *= .65;
       m.confidence = 0;
     }
+  }
+  if (ninth()) {
+    previousIds.clear();
+    for (auto v : cloud)
+      previousIds.insert(v->id);
   }
   if (sixth(5) && options.peers == PeerPolicy::Output)
     published = markers;

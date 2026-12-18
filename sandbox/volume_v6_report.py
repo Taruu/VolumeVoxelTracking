@@ -1,4 +1,4 @@
-"""Audit protected material, timing, drift, and promotion criteria for V6 through V8."""
+"""Audit protected material, timing, drift, and promotion criteria for V6 through V9."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -276,6 +276,24 @@ def standing_quality(root):
     write_table(root / "standing_quality.csv", records)
 
 
+def motion_counts(samples):
+    """Keep availability, disagreement and incorrect promotions separately visible."""
+    groups = defaultdict(Counter)
+    for r in samples:
+        if r["phase"] != "action" or r["name"] in CONTROLS:
+            continue
+        c = groups[r["group"]]
+        c["samples"] += 1
+        for field in ("retained", "protected_valid", "conflict", "promoted"):
+            c[field] += r[field] == "True"
+        c["arrival_estimate"] += int(r["arrivals"]) > 0
+        c["agreement"] += int(r["agreement_count"]) >= 2
+        c["all_three"] += int(r["agreement_count"]) == 3
+        c["wrong_promotions"] += r["promoted"] == "True" and r["outcome"] == "wrong"
+        c["unbound_promotions"] += r["promoted"] == "True" and r["outcome"] == "unbound"
+    return groups
+
+
 def gate(root, passes):
     modes = compared_modes(root / "results")
     _, baseline, candidate = modes
@@ -313,6 +331,8 @@ def gate(root, passes):
             if suite == "original":
                 matrix["cmu", mode] = groups["cmu"]
                 matrix["still", mode] = next(c for c in m["cases"] if c["name"] == "still")
+                if candidate == "v9":
+                    matrix["orbit", mode] = next(c for c in m["cases"] if c["name"] == "orbit")
         cases = [c for c in m["cases"] if c["name"] not in CONTROLS]
         times.extend(timing(base, suite, cases, passes))
     write_table(root / "timing.csv", times)
@@ -357,7 +377,7 @@ def gate(root, passes):
         check(k + " final half second", m[k + "_last_pct"], 75)
         check(k + " drift recall", m[k + "_drift_recall_pct"], 70)
         check(k + " false recovery", m[k + "_false_recovery_pct"], 25, "<")
-        if candidate in ("v7", "v8"):
+        if candidate in ("v7", "v8", "v9"):
             # Preserve the V6 milestone against the published V5.6 counts
             # even though that tracker is outside the three-way replay.
             if m[k + "_samples"] != 32585:
@@ -369,7 +389,7 @@ def gate(root, passes):
                 for r in rows(root / "surface/placed/v5_6/samples.csv")
             )
         check(k + " incorrect updates", m[k + "_wrong_updates"], 0.4 * old, "<=")
-    if candidate in ("v7", "v8"):
+    if candidate in ("v7", "v8", "v9"):
         from .volume_precision import audit as audit_precision
 
         table, feet = audit_precision(root)
@@ -393,7 +413,7 @@ def gate(root, passes):
                         values[baseline][metric],
                         ">",
                     )
-                if candidate == "v8":
+                if candidate in ("v8", "v9"):
                     for metric, direction in (("drift_recall_pct", ">"), ("wrong_admissions", "<")):
                         check(
                             f"{suite} {group} {metric}",
@@ -409,7 +429,7 @@ def gate(root, passes):
                         values[baseline]["false_returns"],
                         "<=",
                     )
-        if candidate == "v8":
+        if candidate in ("v8", "v9"):
             for split, group in (
                 ("endurance", "patch"),
                 ("long_cmu", "patch"),
@@ -432,6 +452,36 @@ def gate(root, passes):
                 if r["phase"] == "action" and r["role"] == role and r["split"] == "all"
             }
             check("calibrated " + role, values[candidate], values[baseline], ">")
+    if candidate == "v9":
+        motion = []
+        for suite in suites:
+            base = root / ("surface" if suite == "placed" else "results")
+            counts = motion_counts(rows(base / suite / candidate / "samples.csv"))
+            for group, c in counts.items():
+                if c["samples"] != matrix[suite, candidate][group + "_samples"]:
+                    raise ValueError(f"{suite}/{group} motion denominator changed")
+                motion.append(dict(suite=suite, group=group, **c))
+        write_table(root / "motion.csv", motion)
+        complete = [r for r in table if r["tracker"] == candidate and r["split"] == "all"]
+        check("V9 wrong admissions", sum(r["wrong_admissions"] for r in complete), 4000, "<")
+        for group, target, calibrated, recall, false_limit in (
+            ("patch", 80, 70, 80, 10),
+            ("body", 83, 83, 90, 15),
+        ):
+            key = group + "_within10_pct"
+            check("V9 movement " + group, matrix["placed", candidate][key], target)
+            check("V9 calibrated " + group, matrix["calibrated", candidate][key], calibrated)
+            check("V9 recall " + group, matrix["placed", candidate][group + "_drift_recall_pct"], recall)
+            subset = [r for r in complete if r["group"] == group]
+            returns = sum(r["returns"] for r in subset)
+            false = sum(r["false_returns"] for r in subset)
+            rate = 100 * false / returns if returns else None
+            check("V9 false returns " + group, rate, false_limit, "<")
+            if group == "body":
+                check("V9 correct named returns", returns - false, 10)
+        endurance = next(r for r in table if r["tracker"] == candidate and r["split"] == "endurance")
+        check("V9 endurance", endurance["within10_pct"], 90)
+        check("V9 orbit", matrix["orbit", candidate][SCORES[0]], 98)
     check("timing passes", passes, 3)
     for r in times:
         if r["tracker"] == candidate:

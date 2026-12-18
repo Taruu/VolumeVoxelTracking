@@ -1,0 +1,2 @@
+suite,group,hit,samples,updates,wrong_updates,cross_overlap,correct_admissions,wrong_admissions,unknown_admissions,correct_support,wrong_support,unknown_support,alerts,detected,predicted,lost,wrong,unbound,precision_pct,recall_pct
+diagnostic,patch,30896,36250,337,15,0,2433,33,109,740884,135980,19165,6598,1140,489,2490,1722,653,17.277963019096696,66.2020905923345

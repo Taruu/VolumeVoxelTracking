@@ -61,6 +61,7 @@ def main():
             "v6",
             "v7",
             "v8",
+            "v9",
             *(f"v6_{i}" for i in range(1, 7)),
             "v6_output",
             "v6_persistent",

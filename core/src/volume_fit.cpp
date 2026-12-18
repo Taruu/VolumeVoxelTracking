@@ -340,6 +340,12 @@ double VolumeMarkers::refine(size_t i, const Cloud &cloud, Vec &point, double dt
       propose(at, fit(anchor, local, at, gate, false), fit(p.recent, local, at, gate, false));
     };
     test(prior);
+    if (ninth()) {
+      if (p.evidence.protectedValid && (missing || p.evidence.conflict || fixed.score < .46))
+        test(m.position + p.evidence.protectedMotion);
+      if (p.evidence.agreeing >= 2 && !p.evidence.conflict && fixed.score < .50)
+        test(m.position + p.evidence.proposedMotion);
+    }
     if (sixth(5) && options.peers == PeerPolicy::Search && cv::norm(p.memory.proposal) > 0) {
       test(prior + p.memory.proposal);
       p.memory.proposal = {};

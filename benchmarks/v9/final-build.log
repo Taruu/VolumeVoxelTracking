@@ -1,0 +1,6 @@
+[ 68%] Built target vvt
+[ 78%] Built target replay
+[ 84%] Linking CXX executable benchmark
+[ 89%] Linking CXX executable core_tests
+[ 94%] Built target benchmark
+[100%] Built target core_tests

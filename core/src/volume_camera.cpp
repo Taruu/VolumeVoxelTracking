@@ -162,6 +162,14 @@ Vec VolumeMarkers::cameraMotion(Patch &p, Vec from, Vec predicted, const CameraR
       p.evidence.views = count;
   }
   double weight = p.extent < .4 ? .12 : (p.extent > .7 ? .72 : .56);
+  // Texture tracked in several views can resolve tangential motion that
+  // neighboring voxels on a broad, nearly flat surface systematically miss.
+  // A calibrated interior point projects onto a different surface in each
+  // view. Keep the more conservative residual weight for such selections.
+  if (ninth() && p.extent >= .4 && !p.interrupted &&
+      ((!options.regionVoxels.empty() && p.extent > .7) ||
+       (p.extent <= .7 && cv::norm(predicted - from) > .035)))
+    weight = p.evidence.views >= 3 ? .94 : .82;
   return delta * (weight * .095 / std::max(.095, cv::norm(delta)));
 }
 } // namespace vvt

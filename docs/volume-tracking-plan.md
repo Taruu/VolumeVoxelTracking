@@ -4,9 +4,14 @@
 
 [V4 results and surface placement](volume-v4.md) · [V2 comparison and reproducible protocol](volume-v2.md) · [V1 baseline](volume-markers.md) · [Requirements and data](requirements.md) · [Original voxel tests](voxel-benchmark.md)
 
-## V9 priority
+## V9 results and next tests
 
-The [V9 material identity plan](volume-v9.md) starts with two experiments on identical voxel streams. Separate trusted motion from tentative measurements, then test independent local coordinate frames and motion groups. Compare each change alone and both together against V8. The [V8 logs](../benchmarks/v8/README.md) include all 369 trials and the movement analysis behind this choice.
+The [V9 experiment](volume-v9.md) uses three motion estimates and separate trusted history. The [matched run](../benchmarks/v9/README.md) improved both tracker sets on original, calibrated and first-frame movement trials. Both sets regressed on stress. V9 passed 55 of 83 checks. V1 remains the default.
+
+1. Test the sparse support rule separately from the camera changes. Count both newly correct and newly incorrect measurements, especially at contact and separation.
+2. Trace the named recovery candidates through each confirmation step. Require positive controls for occlusion, changing appearance and voxel replacement. An empty set of confirmed returns leaves precision unknown.
+3. Compare protected trajectory promotion and map admission at matched correct-admission counts. Investigate gradual tangential drift during long sequences and disagreement between multiple local motion groups.
+4. Repeat on new sequences before changing the default. Keep the 369 historical trials intact and measure noise-induced deadline misses separately.
 
 ## V8 findings and regression cases
 

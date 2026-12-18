@@ -67,7 +67,8 @@ VolumeMarkers::Cloud VolumeMarkers::verify(Patch &p, const Cloud &cloud, Vec poi
       };
       // Constrain the learned core independently from the wider search
       // area. A secondary view must not grow a chain into a neighboring patch.
-      if (eighth() && (cv::norm(f.offset) > std::min(.095, p.radius) ||
+      if (eighth() && ((ninth() && !anchored(p.original)) ||
+                       cv::norm(f.offset) > std::min(.095, p.radius) ||
                        (!anchored(p.original) && p.seed.difference(f.color) > .07)))
         ++p.evidence.referenceRejected;
       else if (!seventh() || anchored(p.original) ||
@@ -163,6 +164,7 @@ bool VolumeMarkers::protect(Patch &p, VirtualTracker &m, Vec point, double score
   const bool good =
       (!eighth() || (ev.driftRisk < .11 &&
                      (!ev.rigidSupport || (ev.anchorResidual < .025 && ev.original > .70)))) &&
+      (!ninth() || (!ev.conflict && p.samples.size() >= 4)) &&
       corroborated && !p.recovered && !ev.ambiguous && !ev.drift &&
       (stable || (ev.original >= .62 && ev.identity >= .63 && score >= .6));
   ev.materialState = good && !mem.quarantine ? MaterialState::Trusted : MaterialState::Uncertain;

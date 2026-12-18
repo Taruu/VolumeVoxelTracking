@@ -1,0 +1,240 @@
+start_s,trial,name
+0.0,original / still,Stationary box
+3.0,original / slide,Sliding box
+6.0,original / tumble,Tumbling prism
+9.0,original / orbit,Orbiting sphere
+12.0,original / drum,Rotating cylinder
+15.0,original / cross,Two crossing boxes
+18.0,original / swivel,Seated turn through 360°
+26.2,original / ride,Rolling chair and seated rider
+34.4,original / fixed,Stationary chair and seated rider
+42.6,original / push,Pushing a box
+44.6,original / kick,Kicking a ball
+46.6,original / 01_14,Playground climb jump down dangle…
+48.6,original / 02_07,Swordplay
+50.6,original / 02_08,Swordplay
+52.6,original / 02_09,Swordplay
+54.6,original / 05_02,Dance expressive arms pirouette
+56.6,original / 05_07,Dance small jetes attitude arabesque…
+58.6,original / 05_12,Dance arms held high pointe tendue a…
+60.6,original / 06_03,Basketball forward dribble
+62.6,original / 06_10,Basketball forward dribble 90 degree…
+64.6,original / 06_11,Basketball forward dribble 90 degree…
+66.6,original / 06_12,Basketball forward dribble 90 degree…
+68.6,original / 09_12,Navigate walk forward backward…
+70.6,original / 104_03,Frankenstein male walk exact…
+72.6,original / 104_10,Jogstop
+74.6,original / 104_36,Slowwalk8
+76.6,original / 104_41,Zombiewalk
+78.6,original / 10_01,Soccer kick ball
+80.6,original / 10_02,Soccer kick ball
+82.6,original / 10_03,Soccer kick ball
+84.6,original / 10_05,Soccer kick ball
+86.6,original / 111_24,Run
+88.6,original / 114_09,Walking up and down stairs
+90.6,original / 114_12,Stretching
+92.6,original / 135_07,Mawashigeri
+94.6,original / 139_20,Walk wounded leg
+96.6,original / 139_29,Sneaking
+98.6,original / 139_31,Sneaking
+100.6,original / 139_32,Sneaking
+102.6,original / 13_01,Sit on high stool stand up
+104.6,original / 13_10,Jump up to grab reach for tiptoe
+106.6,original / 13_34,Climb ladder
+108.6,original / 13_36,Climb 3 steps
+110.6,original / 141_13,Stretch and yawn
+112.6,original / 141_14,Punch and kick
+114.6,original / 143_24,Kicking
+116.6,original / 143_30,Stretch and yawn
+118.6,original / 14_07,Jump up to grab reach for tiptoe
+120.6,original / 14_27,Sit on high stool stand up
+122.6,original / 14_28,Sit on high stool stand up
+124.6,original / 14_31,Sit on stepstool stand up
+126.6,original / 18_13,Run scramble for last seat 2…
+128.6,original / 18_14,Run scramble for last seat 2…
+130.6,original / 19_12,Friends meet hang out a sits b joins…
+132.6,original / 19_13,Run scramble for last seat 2…
+134.6,original / 21_13,Blind man s bluff blindfold tag 2…
+136.6,original / 22_01,B sits a pulls up b 2 subjects…
+138.6,original / 22_02,A sits b pulls up a 2 subjects…
+140.6,original / 23_03,A sits holds face in hands b kneels…
+142.6,original / 36_28,Walk on uneven terrain
+144.6,original / 38_03,Run around in a circle
+146.6,original / 42_01,Stretch rotate head shoulders arms…
+148.6,original / 43_02,Playground grip bar swing body
+150.6,original / 43_03,Playground grip bar swing body
+152.6,original / 49_02,Jump up and down hop on one foot
+154.6,original / 49_04,Run leap
+156.6,original / 49_16,Dance fold in from side arabesque…
+158.6,original / 49_20,Balance on one leg outstretched arms
+160.6,original / 54_14,Monkey human subject
+162.6,original / 55_01,Dance whirl
+164.6,original / 55_02,Lambada dance
+166.6,original / 60_10,Salsa dance
+168.6,original / 61_10,Salsa dance
+170.6,original / 62_19,Opening a box
+172.6,original / 63_01,Swing
+174.6,original / 64_01,Swing
+176.6,original / 64_06,Swing
+178.6,original / 64_07,Swing
+180.6,original / 64_09,Swing
+182.6,original / 74_06,Kick
+184.6,original / 75_07,Angle jumps
+186.6,original / 75_08,360 jumps
+188.6,original / 76_08,Careful stepping over things
+190.6,original / 77_10,Careful run
+192.6,original / 77_12,Careful run in circle
+194.6,original / 77_14,Careful creeping
+196.6,original / 77_15,Careful creeping
+198.6,original / 79_02,Swimming
+200.6,original / 79_17,Playing violin
+202.6,original / 79_44,Washing a window
+204.6,original / 79_55,Sweeping
+206.6,original / 81_06,Push heavy box
+208.6,original / 81_14,Climb backwards off ledge
+210.6,original / 81_15,Climb backwards off ledge
+212.6,original / 82_03,Jump off ledge
+214.6,original / 82_04,Jump off ledge
+216.6,original / 82_08,Stand still casual walk forward
+218.6,original / 85_06,Kickflip
+220.6,original / 85_07,Kickflipstumble
+222.6,original / 87_05,Cartwheels
+224.6,original / 88_05,Cartwheel into backflip
+226.6,original / 88_07,Cartwheel
+228.6,original / 88_09,Stretch and cartwheel
+230.6,original / 88_10,Stretch and spin
+232.6,original / 90_02,Cartwheel
+234.6,original / 90_03,Cartwheel
+236.6,original / 90_04,Cartwheel
+238.6,calibrated / swivel,Seated turn through 360°
+248.8,calibrated / ride,Rolling chair and seated rider
+259.0,calibrated / fixed,Stationary chair and seated rider
+269.2,calibrated / push,Pushing a box
+273.2,calibrated / kick,Kicking a ball
+277.2,calibrated / 01_14,Playground climb jump down dangle…
+281.2,calibrated / 02_07,Swordplay
+285.2,calibrated / 02_08,Swordplay
+289.2,calibrated / 02_09,Swordplay
+293.2,calibrated / 05_02,Dance expressive arms pirouette
+297.2,calibrated / 05_07,Dance small jetes attitude arabesque…
+301.2,calibrated / 05_12,Dance arms held high pointe tendue a…
+305.2,calibrated / 06_03,Basketball forward dribble
+309.2,calibrated / 06_10,Basketball forward dribble 90 degree…
+313.2,calibrated / 06_11,Basketball forward dribble 90 degree…
+317.2,calibrated / 06_12,Basketball forward dribble 90 degree…
+321.2,calibrated / 09_12,Navigate walk forward backward…
+325.2,calibrated / 104_03,Frankenstein male walk exact…
+329.2,calibrated / 104_10,Jogstop
+333.2,calibrated / 104_36,Slowwalk8
+337.2,calibrated / 104_41,Zombiewalk
+341.2,calibrated / 10_01,Soccer kick ball
+345.2,calibrated / 10_02,Soccer kick ball
+349.2,calibrated / 10_03,Soccer kick ball
+353.2,calibrated / 10_05,Soccer kick ball
+357.2,calibrated / 111_24,Run
+361.2,calibrated / 114_09,Walking up and down stairs
+365.2,calibrated / 114_12,Stretching
+369.2,calibrated / 135_07,Mawashigeri
+373.2,calibrated / 139_20,Walk wounded leg
+377.2,calibrated / 139_29,Sneaking
+381.2,calibrated / 139_31,Sneaking
+385.2,calibrated / 139_32,Sneaking
+389.2,calibrated / 13_01,Sit on high stool stand up
+393.2,calibrated / 13_10,Jump up to grab reach for tiptoe
+397.2,calibrated / 13_34,Climb ladder
+401.2,calibrated / 13_36,Climb 3 steps
+405.2,calibrated / 141_13,Stretch and yawn
+409.2,calibrated / 141_14,Punch and kick
+413.2,calibrated / 143_24,Kicking
+417.2,calibrated / 143_30,Stretch and yawn
+421.2,calibrated / 14_07,Jump up to grab reach for tiptoe
+425.2,calibrated / 14_27,Sit on high stool stand up
+429.2,calibrated / 14_28,Sit on high stool stand up
+433.2,calibrated / 14_31,Sit on stepstool stand up
+437.2,calibrated / 18_13,Run scramble for last seat 2…
+441.2,calibrated / 18_14,Run scramble for last seat 2…
+445.2,calibrated / 19_12,Friends meet hang out a sits b joins…
+449.2,calibrated / 19_13,Run scramble for last seat 2…
+453.2,calibrated / 21_13,Blind man s bluff blindfold tag 2…
+457.2,calibrated / 22_01,B sits a pulls up b 2 subjects…
+461.2,calibrated / 22_02,A sits b pulls up a 2 subjects…
+465.2,calibrated / 23_03,A sits holds face in hands b kneels…
+469.2,calibrated / 36_28,Walk on uneven terrain
+473.2,calibrated / 38_03,Run around in a circle
+477.2,calibrated / 42_01,Stretch rotate head shoulders arms…
+481.2,calibrated / 43_02,Playground grip bar swing body
+485.2,calibrated / 43_03,Playground grip bar swing body
+489.2,calibrated / 49_02,Jump up and down hop on one foot
+493.2,calibrated / 49_04,Run leap
+497.2,calibrated / 49_16,Dance fold in from side arabesque…
+501.2,calibrated / 49_20,Balance on one leg outstretched arms
+505.2,calibrated / 54_14,Monkey human subject
+509.2,calibrated / 55_01,Dance whirl
+513.2,calibrated / 55_02,Lambada dance
+517.2,calibrated / 60_10,Salsa dance
+521.2,calibrated / 61_10,Salsa dance
+525.2,calibrated / 62_19,Opening a box
+529.2,calibrated / 63_01,Swing
+533.2,calibrated / 64_01,Swing
+537.2,calibrated / 64_06,Swing
+541.2,calibrated / 64_07,Swing
+545.2,calibrated / 64_09,Swing
+549.2,calibrated / 74_06,Kick
+553.2,calibrated / 75_07,Angle jumps
+557.2,calibrated / 75_08,360 jumps
+561.2,calibrated / 76_08,Careful stepping over things
+565.2,calibrated / 77_10,Careful run
+569.2,calibrated / 77_12,Careful run in circle
+573.2,calibrated / 77_14,Careful creeping
+577.2,calibrated / 77_15,Careful creeping
+581.2,calibrated / 79_02,Swimming
+585.2,calibrated / 79_17,Playing violin
+589.2,calibrated / 79_44,Washing a window
+593.2,calibrated / 79_55,Sweeping
+597.2,calibrated / 81_06,Push heavy box
+601.2,calibrated / 81_14,Climb backwards off ledge
+605.2,calibrated / 81_15,Climb backwards off ledge
+609.2,calibrated / 82_03,Jump off ledge
+613.2,calibrated / 82_04,Jump off ledge
+617.2,calibrated / 82_08,Stand still casual walk forward
+621.2,calibrated / 85_06,Kickflip
+625.2,calibrated / 85_07,Kickflipstumble
+629.2,calibrated / 87_05,Cartwheels
+633.2,calibrated / 88_05,Cartwheel into backflip
+637.2,calibrated / 88_07,Cartwheel
+641.2,calibrated / 88_09,Stretch and cartwheel
+645.2,calibrated / 88_10,Stretch and spin
+649.2,calibrated / 90_02,Cartwheel
+653.2,calibrated / 90_03,Cartwheel
+657.2,calibrated / 90_04,Cartwheel
+661.2,stress / long_05_02,Six seconds / 05_02
+669.2,stress / long_13_01,Six seconds / 13_01
+677.2,stress / long_49_20,Six seconds / 49_20
+685.2,stress / long_75_08,Six seconds / 75_08
+693.2,stress / long_87_05,Six seconds / 87_05
+701.2,stress / long_114_12,Six seconds / 114_12
+709.2,stress / hidden_100,Hidden 100
+712.2,stress / hidden_300,Hidden 300
+715.2,stress / hidden_600,Hidden 600
+718.2,stress / same_cross,Same Cross
+721.2,stress / same_touch,Same Touch
+724.2,stress / same_split,Same Split
+727.2,stress / spin_texture,Spin Texture
+730.2,stress / spin_uniform,Spin Uniform
+733.2,stress / camera_off,Camera Off
+735.2,stress / pair_off,Pair Off
+737.2,stress / drop10,Drop10
+739.2,stress / blur,Blur
+742.2,stress / noise,Noise
+745.2,stress / low_texture,Low Texture
+748.2,summary,Accuracy
+756.2,summary,Drift
+764.2,summary,Recovery
+772.2,summary,Stress
+780.2,summary,Latency
+788.2,summary,Resources
+796.2,summary,Motion
+804.2,summary,Admission
+812.2,summary,Continuity
+820.2,summary,Endurance
+828.2,summary,Foot calibration
